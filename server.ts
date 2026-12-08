@@ -56,7 +56,7 @@ const send = (ws: Bun.ServerWebSocket<WsData>, m: unknown) => ws.send(JSON.strin
 
 const server = Bun.serve<WsData>({
   port: PORT,
-  hostname: "0.0.0.0",
+  hostname: "::", // dual-stack: IPv4 (LAN) + IPv6 (cloudflared meresolve localhost ke ::1)
   fetch(req, srv) {
     const url = new URL(req.url);
     if (url.pathname === "/ws") {
