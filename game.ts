@@ -54,7 +54,7 @@ export const CFG = {
   BOMB_V: 380,
   BOMB_R: 20,
   BOMB_FUSE: 1.2,
-  BOMB_HIT: 130, // radius ledakan yang mengenai (mengecilkan + terpental)
+  BOMB_HIT: 150, // radius ledakan yang mengenai (mengecilkan + terpental)
   BOMB_PUSH: 300,
   BOMB_MAX: 3,
   BOT_SKILL: 0.3, // kemampuan bot 0..1 (0 = pemula, 1 = nyaris sempurna)
@@ -775,14 +775,20 @@ export class Game {
         if (target && target.y < p.y - 50 && Math.abs(target.x - p.x) < 220 && Math.random() < lerp(0.25, 0.9, skill)) m.jump = true;
         if (Math.random() < 0.03) m.jump = true;
 
-        // hindari petasan: hanya yang dekat, dan tidak selalu sadar
+        // hindari petasan: radius bahaya = radius ledakan + margin; petasan yang sedang jatuh di atas juga diwaspadai; tidak selalu sadar
+        let danger = false;
+        const reach = CFG.BOMB_HIT + (p.r - CFG.PR) + lerp(60, 140, skill);
         for (const it of this.items) {
           if (it.k !== "bomb") continue;
-          if (Math.hypot(it.x - p.x, it.y - p.y) < lerp(110, 220, skill) && Math.random() < lerp(0.35, 0.95, skill)) {
+          const near = Math.hypot(it.x - p.x, it.y - p.y) < reach;
+          const overhead = !it.landed && Math.abs(it.x - p.x) < reach && it.y < p.y && p.y - it.y < 500;
+          if ((near || overhead) && Math.random() < lerp(0.8, 0.98, skill)) {
             dir = Math.sign(p.x - it.x) || 1;
-            if (it.landed && Math.random() < 0.3) m.jump = true;
+            danger = true;
+            if (it.landed && Math.random() < 0.5) m.jump = true;
           }
         }
+        if (danger) m.t = Math.min(m.t, lerp(0.35, 0.15, skill)); // cepat menilai ulang selama ada petasan di dekat
         m.dir = dir;
       }
       p.ix = m.dir * lerp(0.6, 1, skill);
