@@ -500,7 +500,9 @@ export class Game {
       p.inv = Math.max(0, p.inv - dt);
       p.power = Math.max(0, p.power - dt);
       p.lastHitT = Math.max(0, p.lastHitT - dt);
-      p.r += (CFG.PR * (p.power > 0 ? p.growTo : 1) - p.r) * Math.min(1, CFG.GROW_RATE * dt);
+      const nr = p.r + (CFG.PR * (p.power > 0 ? p.growTo : 1) - p.r) * Math.min(1, CFG.GROW_RATE * dt);
+      if (p.grounded) p.y -= nr - p.r; // kaki tetap menapak (tidak amblas / melayang) saat ukuran berubah
+      p.r = nr;
       p.pb = p.y + p.r;
       p.vx += p.ix * (p.grounded ? CFG.GROUND_ACCEL : CFG.AIR_ACCEL) * dt;
       const drag = p.grounded ? (Math.abs(p.ix) < 0.05 ? CFG.STOP_DRAG : CFG.GROUND_DRAG) : CFG.AIR_DRAG;

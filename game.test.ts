@@ -265,3 +265,21 @@ test("jari-jari besar dipakai di tabrakan: karakter besar tidak menembus lawan",
   g.tick(1 / 60);
   expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThanOrEqual(a.r + b.r - 0.5);
 });
+
+test("tumbuh saat berdiri di platform (angpao emas): kaki tetap di platform, tidak jatuh menembus", () => {
+  const { g, a, b } = setup();
+  const pl = CFG.PLATS[0];
+  b.x = 1500;
+  a.x = (pl.x1 + pl.x2) / 2;
+  a.y = pl.y - CFG.PR;
+  a.vy = 0;
+  a.grounded = true;
+  run(g, 0.2); // mendarat stabil di platform
+  g.items.push({ id: 5, k: "gold", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
+  run(g, 1);
+  expect(a.r).toBeGreaterThan(CFG.PR * 1.6);
+  expect(a.y + a.r).toBeCloseTo(pl.y, 0); // kaki tetap di atas platform
+  expect(a.grounded).toBe(true);
+  run(g, CFG.GOLD_POWER_T + 1); // mengecil lagi tetap berdiri
+  expect(a.y + a.r).toBeCloseTo(pl.y, 0);
+});
