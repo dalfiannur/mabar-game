@@ -202,7 +202,7 @@ test("penghargaan: satu pemenang per kategori, seri tidak dapat", () => {
   expect(titles).not.toContain("Kolektor Emas");
 });
 
-test("satu pemain + bot bisa mulai; bot tidak bisa ditambah saat match berjalan", () => {
+test("satu pemain + bot bisa mulai; saat match berjalan tidak idle dan tidak bisa mulai lagi", () => {
   const g = new Game();
   g.join("token-aaaaaaaa", "A");
   expect(g.canStart()).toBe(false);
