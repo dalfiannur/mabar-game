@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { join, normalize } from "node:path";
 import qrcode from "qrcode-generator";
@@ -5,6 +6,21 @@ import { CFG, Game, SHIOS, type GameEvent } from "./game";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const PUBLIC = join(import.meta.dir, "public");
+
+// Kunci layar besar: hanya halaman/socket yang membawa kunci ini yang boleh memegang kontrol (mulai, reset, target, bot).
+const DISPLAY_KEY = process.env.DISPLAY_KEY ?? crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+
+function keyOk(k: unknown): boolean {
+  return typeof k === "string" && k.length === DISPLAY_KEY.length && timingSafeEqual(Buffer.from(k), Buffer.from(DISPLAY_KEY));
+}
+
+/** Permintaan langsung dari PC server itu sendiri (bukan lewat proxy/tunnel yang juga tiba dari loopback). */
+function isLocalDirect(req: Request, srv: Bun.Server<WsData>): boolean {
+  const ip = srv.requestIP(req)?.address ?? "";
+  const loopback = ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+  const proxied = ["x-forwarded-for", "x-real-ip", "forwarded", "cf-connecting-ip"].some((h) => req.headers.has(h));
+  return loopback && !proxied;
+}
 
 // ---- alamat yang akan di-scan HP ----
 
@@ -69,6 +85,12 @@ const server = Bun.serve<WsData>({
     if (url.pathname === "/qr.svg") {
       return new Response(qrSvg(joinUrlFor(req, url)), { headers: { "content-type": "image/svg+xml" } });
     }
+    if (url.pathname === "/" || url.pathname === "/display.html") {
+      if (!keyOk(url.searchParams.get("key"))) {
+        if (isLocalDirect(req, srv)) return Response.redirect(`${url.origin}/?key=${DISPLAY_KEY}`, 302);
+        return new Response("Layar besar butuh kunci. Buka alamat 'Layar besar' yang dicetak di terminal server (ada ?key=...).", { status: 403 });
+      }
+    }
     let path = url.pathname === "/" ? "/display.html" : url.pathname === "/play" ? "/play.html" : url.pathname;
     path = normalize(join(PUBLIC, path));
     if (!path.startsWith(PUBLIC + "/")) return new Response("forbidden", { status: 403 });
@@ -88,8 +110,14 @@ const server = Bun.serve<WsData>({
       const m = parsed as Record<string, unknown>; // field dicek per-case di bawah
       const d = ws.data;
       const isDisplay = d.role === "display";
+      const isHost = d.pid !== null && game.hostId() === d.pid;
       switch (m.t) {
         case "display":
+          if (!keyOk(m.key)) {
+            send(ws, { t: "denied" });
+            ws.close();
+            return;
+          }
           d.role = "display";
           ws.subscribe("display");
           send(ws, { t: "world", ...game.world() });
@@ -126,20 +154,32 @@ const server = Bun.serve<WsData>({
           if (d.pid) game.jump(d.pid);
           break;
         case "start":
-          if (isDisplay || (d.pid && game.hostId() === d.pid)) game.start();
+          if (isDisplay || isHost) game.start();
           break;
         case "bot":
-          if ((isDisplay || (d.pid && game.hostId() === d.pid)) && game.idle) game.addBot();
+          if ((isDisplay || isHost) && game.idle) game.addBot();
           break;
         case "clearBots":
-          if ((isDisplay || (d.pid && game.hostId() === d.pid)) && game.idle) game.clearBots();
+          if ((isDisplay || isHost) && game.idle) game.clearBots();
           break;
         case "target":
-          if (isDisplay) game.setTarget(Number(m.n));
+          if (isDisplay || isHost) game.setTarget(Number(m.n));
           break;
         case "reset":
-          if (isDisplay) game.toLobby();
+          if (isDisplay || (isHost && game.phase === "matchEnd")) game.toLobby(); // host: dari layar akhir kembali ke lobi
           break;
+        case "kick": {
+          if (!(isDisplay || isHost) || typeof m.id !== "string" || m.id === d.pid) break;
+          const gone = game.kick(m.id);
+          const s = gone && sockets.get(gone.id);
+          if (s) {
+            send(s, { t: "kicked" });
+            s.data.pid = null;
+            sockets.delete(gone.id);
+            s.close();
+          }
+          break;
+        }
       }
     },
     close(ws) {
@@ -186,7 +226,8 @@ setInterval(() => {
   }
 }, 8);
 
-console.log(`\n  Layar besar  : http://localhost:${PORT}/`);
+console.log(`\n  Layar besar  : http://localhost:${PORT}/        (otomatis membawa kunci bila dibuka dari PC ini)`);
+console.log(`  Kunci layar  : ?key=${DISPLAY_KEY}   (perlu bila layar dibuka lewat LAN / tunnel)`);
 console.log(`  HP (scan QR) : ${LAN_JOIN_URL}`);
 if (ips.length > 1) console.log(`  (IP lain     : ${ips.slice(1).join(", ")} — set PUBLIC_URL jika QR salah)`);
 console.log();

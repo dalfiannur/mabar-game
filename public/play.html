@@ -36,10 +36,17 @@
   #jump { --j: clamp(100px, 42vh, 170px); position: absolute; right: 16%; bottom: 10%; width: var(--j); height: var(--j); border-radius: 50%; background: var(--c);
     display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 20px; color: #06121f; pointer-events: none; transition: transform .08s; box-shadow: 0 0 30px color-mix(in srgb, var(--c) 60%, transparent); }
   #jump.press { transform: scale(.9); }
-  #hostbar { position: absolute; left: 50%; bottom: max(8px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: none; gap: 10px; z-index: 5; }
-  #hostbar button { padding: 10px 18px; border-radius: 14px; background: rgba(255,255,255,.16); font-size: 16px; font-weight: 900; touch-action: manipulation; }
-  #hostbar #start { background: #ffcf4a; color: #3a0a14; font-size: 18px; padding: 10px 22px; display: none; }
-  #hostbar #botdel { display: none; }
+  #hostbar { position: absolute; left: 50%; bottom: max(8px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: none; gap: 8px; z-index: 5; flex-wrap: wrap; justify-content: center; max-width: 96vw; }
+  #hostbar button { padding: 8px 12px; border-radius: 14px; background: rgba(255,255,255,.16); font-size: 14px; font-weight: 900; touch-action: manipulation; }
+  #hostbar #start { background: #ffcf4a; color: #3a0a14; font-size: 17px; padding: 10px 20px; display: none; }
+  #hostbar #botdel, #hostbar #lobi { display: none; }
+  #plist { position: absolute; inset: 0; z-index: 11; background: rgba(18,4,10,.96); display: none; flex-direction: column; align-items: center; padding: 12px; gap: 8px; overflow-y: auto; touch-action: pan-y; }
+  #plist h3 { margin: 0; font-size: 18px; }
+  #plrows { display: flex; flex-direction: column; gap: 6px; width: min(420px, 100%); }
+  #plrows .row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,.08); }
+  #plrows .row b { flex: 1; font-size: 18px; font-weight: 700; }
+  #plrows .row button { padding: 6px 12px; border-radius: 10px; background: #d62828; font-weight: 800; touch-action: manipulation; }
+  #pclose { padding: 8px 18px; border-radius: 12px; background: rgba(255,255,255,.16); font-weight: 800; touch-action: manipulation; }
   #conn { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.75); font-size: 22px; z-index: 9; }
   #rotate, #tap { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; font-size: 20px; }
   #rotate { z-index: 8; background: #12040a; }
@@ -87,7 +94,8 @@
   <div id="top"><div id="info"><span id="chip"></span><span id="lives"></span><span id="score"></span></div><div id="status"></div><div id="powbar"><i></i></div></div>
   <div class="zone" id="zl"><div id="base"></div><div id="knob"></div><div class="hint">GESER</div></div>
   <div class="zone" id="zr"><div id="jump">LONCAT</div></div>
-  <div id="hostbar"><button id="botdel">− BOT</button><button id="start">MULAI GAME</button><button id="botadd">+ BOT</button></div>
+  <div id="hostbar"><button id="botdel">− BOT</button><button id="tgt">🎯 10</button><button id="ppl">👥</button><button id="start">MULAI GAME</button><button id="lobi">🏠 Lobi</button><button id="botadd">+ BOT</button></div>
+  <div id="plist"><h3>Pemain</h3><div id="plrows"></div><button id="pclose">Tutup</button></div>
   <div id="rotate"><div class="ph">📱</div>Putar HP ke mode landscape</div>
   <div id="tap"><button id="tapgo">KETUK UNTUK MULAI</button><div>Layar penuh &amp; landscape</div></div>
   <div id="conn">Menghubungkan ulang…</div>
@@ -129,6 +137,11 @@ function connect() {
       $("join").hidden = false; $("pad").hidden = true;
       $("err").textContent = "Shio itu sudah dipakai, pilih yang lain.";
       preselect();
+    } else if (m.t === "kicked") {
+      joined = false;
+      $("join").hidden = false; $("pad").hidden = true;
+      $("err").textContent = "Kamu dikeluarkan oleh host.";
+      loadShios().then(preselect);
     } else if (m.t === "me") {
       me = m; render();
     } else if (m.t === "ev") {
@@ -163,27 +176,34 @@ function vib(m) {
 }
 
 function render() {
-  const gone = me.st !== "alive";
-  $("pad").classList.toggle("dead", gone);
+  const ghost = me.st === "out" && me.ph === "playing";
+  $("pad").classList.toggle("dead", me.st !== "alive" && !ghost);
   $("pad").classList.toggle("big", me.sz >= 1.25);
   let s = "";
   switch (me.ph) {
     case "lobby": s = me.host ? (me.can ? "Kamu host — tekan MULAI saat semua siap" : "Kamu host — tambah BOT atau tunggu pemain lain") : "Menunggu host memulai…"; break;
     case "countdown": s = "Bersiap!"; break;
     case "playing":
-      s = me.st === "out" ? "Nyawa habis! Tonton dulu 👀"
+      s = me.st === "out" ? (me.gc > 0 ? `👻 Kamu hantu! Petasan siap ${Math.ceil(me.gc)} dtk` : "👻 Hantu: geser = atur posisi, TAP = jatuhkan petasan!")
         : me.st === "dead" ? `Kena jebakan! Muncul lagi ${Math.ceil(me.rt)} dtk`
         : me.sz >= 1.25 ? "⬆ BESAR! Lambat, tapi dorongannya kuat" : me.sz < 0.9 ? "⬇ Kecil: lincah, tapi mudah terpental" : `Kumpulkan ${me.win} angpao lebih dulu, hindari petasan!`;
       break;
     case "matchEnd": s = me.mw ? (me.tie ? "🏆 Kamu juara (seri)!" : "🏆 KAMU JUARA!") : `Game selesai — peringkat #${me.rank}`; break;
   }
   $("status").textContent = s;
+  $("jump").textContent = ghost ? (me.gc > 0 ? `${Math.ceil(me.gc)}s` : "🧨 JATUHKAN") : "LONCAT";
   $("lives").textContent = me.ph === "lobby" ? "" : me.lv > 0 ? "❤".repeat(me.lv) + "🖤".repeat(LIVES - me.lv) : "💀";
   $("score").textContent = me.ph === "lobby" ? `${me.n} pemain` : `🧧 ${me.sc}/${me.win} · #${me.rank} · ⏱ ${me.tl}s · ×${me.sz}`;
-  $("hostbar").style.display = me.host && (me.ph === "lobby" || me.ph === "matchEnd") ? "flex" : "none";
+  const idle = me.ph === "lobby" || me.ph === "matchEnd";
+  $("hostbar").style.display = me.host && idle ? "flex" : "none";
   $("start").style.display = me.can ? "block" : "none";
   $("botdel").style.display = me.bots > 0 ? "block" : "none";
   $("botadd").textContent = me.bots > 0 ? `+ BOT (${me.bots})` : "+ BOT";
+  $("tgt").textContent = `🎯 ${me.nt}`;
+  $("ppl").textContent = `👥 ${me.n}`;
+  $("lobi").style.display = me.ph === "matchEnd" ? "block" : "none";
+  if (!(me.host && idle)) $("plist").style.display = "none";
+  else if ($("plist").style.display === "flex") renderPlist();
   $("change").style.display = me.ph === "lobby" || me.ph === "matchEnd" ? "block" : "none";
   const pb = $("powbar"); // bar ukuran
   pb.style.visibility = me.ph === "lobby" ? "hidden" : "visible";
@@ -205,6 +225,20 @@ $("name").onkeydown = (e) => e.key === "Enter" && doJoin();
 $("start").onclick = () => tx({ t: "start" });
 $("botadd").onclick = () => tx({ t: "bot" });
 $("botdel").onclick = () => tx({ t: "clearBots" });
+$("tgt").onclick = () => tx({ t: "target", n: { 5: 10, 10: 15, 15: 5 }[me.nt] ?? 10 });
+$("lobi").onclick = () => tx({ t: "reset" });
+$("ppl").onclick = () => { $("plist").style.display = "flex"; renderPlist(); };
+$("pclose").onclick = () => { $("plist").style.display = "none"; };
+$("plrows").onclick = (e) => {
+  const b = e.target.closest("button[data-id]");
+  if (b) tx({ t: "kick", id: b.dataset.id });
+};
+function renderPlist() {
+  const ps = me?.ps ?? [];
+  $("plrows").innerHTML = ps.length
+    ? ps.map((p) => `<div class="row"><span>${shios[p.sh]?.e ?? ""}</span><b>${p.n.replace(/[<>&]/g, "")}${p.cn ? "" : " (putus)"}</b><button data-id="${p.i}">Keluarkan</button></div>`).join("")
+    : "<div class=\"row\"><b>Belum ada pemain lain</b></div>";
+}
 
 // ---- pemilih shio ----
 function renderShios() {

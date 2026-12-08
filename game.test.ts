@@ -548,3 +548,77 @@ test("angpao muncul terbatas (ENV_MAX) dan goyangannya selalu dalam batas simpan
   expect(seenFalling).toBeGreaterThan(0);
   expect(maxAlive).toBeLessThanOrEqual(CFG.ENV_MAX);
 });
+
+test("pemimpin skor hanya ada bila unggul >= 2 poin dan punya >= 3 poin", () => {
+  const { g, a, b } = setup();
+  expect(g.leader()).toBeNull();
+  a.score = 3;
+  b.score = 2;
+  expect(g.leader()).toBeNull(); // selisih 1
+  b.score = 1;
+  expect(g.leader()?.id).toBe(a.id);
+  a.score = 2;
+  b.score = 0;
+  expect(g.leader()).toBeNull(); // belum 3 poin
+});
+
+test("petasan condong jatuh di dekat pemimpin skor", () => {
+  const { g, a, b } = setup();
+  a.score = 6;
+  b.score = 0;
+  a.x = 1400;
+  b.x = 100;
+  let near = 0;
+  const N = 400;
+  for (let i = 0; i < N; i++) {
+    g.items = [];
+    g.bombT = 0;
+    g.tick(1 / 60);
+    const bomb = g.items.find((it) => it.k === "bomb");
+    if (bomb && Math.abs(bomb.x - a.x) <= CFG.LEADER_SPREAD) near++;
+  }
+  // tanpa bias hanya ~24%; dengan bias ~62%
+  expect(near / N).toBeGreaterThan(0.5);
+});
+
+test("pemain tersingkir jadi hantu: geser kursor lalu jatuhkan petasan dengan jeda", () => {
+  const { g, a, b } = setup();
+  b.x = 1500;
+  a.lives = 1;
+  a.x = 400;
+  a.y = CFG.FLOOR - CFG.PR;
+  explodeAt(g, 400);
+  expect(a.state).toBe("out");
+  g.jump(a.id); // masih dalam jeda awal
+  expect(g.items.some((it) => it.owner === a.id)).toBe(false);
+  run(g, CFG.GHOST_FIRST + 0.1);
+  const x0 = a.ghostX;
+  g.setInput(a.id, 1, 0);
+  run(g, 0.5);
+  expect(a.ghostX).toBeGreaterThan(x0 + 100);
+  g.jump(a.id);
+  const dropped = g.items.filter((it) => it.owner === a.id);
+  expect(dropped).toHaveLength(1);
+  expect(dropped[0].x).toBeCloseTo(a.ghostX, 0);
+  g.jump(a.id); // jeda GHOST_CD
+  expect(g.items.filter((it) => it.owner === a.id)).toHaveLength(1);
+  expect(a.ghostCd).toBeGreaterThan(CFG.GHOST_CD - 0.5);
+});
+
+test("host bisa mengeluarkan pemain manusia hanya saat lobi/akhir match; bot tidak", () => {
+  const g = new Game();
+  const a = g.join("token-aaaaaaaa", "A")!;
+  const b = g.join("token-bbbbbbbb", "B")!;
+  const bot = g.addBot()!;
+  expect(g.kick(bot.id)).toBeNull();
+  expect(g.kick("p999")).toBeNull();
+  const me = g.me(a.id)!;
+  expect(me.ps?.map((p) => p.i)).toEqual([b.id]); // daftar untuk host, tanpa dirinya & bot
+  expect(g.me(b.id)!.ps).toBeUndefined();
+  g.start();
+  expect(g.kick(b.id)).toBeNull(); // match berjalan
+  g.toLobby();
+  expect(g.kick(b.id)?.id).toBe(b.id);
+  expect(g.players.has(b.id)).toBe(false);
+  expect(g.shioAvailable(b.shio)).toBe(true); // shio kembali bebas
+});

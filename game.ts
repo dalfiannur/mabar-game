@@ -59,6 +59,13 @@ export const CFG = {
   BOMB_PUSH: 300,
   BOMB_MAX: 3,
   BOT_SKILL: 0.3, // kemampuan bot 0..1 (0 = pemula, 1 = nyaris sempurna)
+  LEADER_BOMB_P: 0.5, // peluang petasan jatuh dekat pemimpin skor
+  LEADER_LEAD: 2, // selisih skor minimum agar dianggap pemimpin
+  LEADER_SPREAD: 220, // sebaran posisi jatuh di sekitar pemimpin (px)
+  GHOST_CD: 6, // jeda antar petasan hantu (detik)
+  GHOST_FIRST: 2, // jeda sebelum hantu boleh menjatuhkan petasan pertama
+  GHOST_SPEED: 520, // kecepatan kursor hantu (px/dtk)
+  GHOST_EXTRA: 1, // petasan tambahan di atas BOMB_MAX yang boleh dijatuhkan hantu
   PLATS: [
     { x1: 200, x2: 520, y: 640 },
     { x1: 1080, x2: 1400, y: 640 },
@@ -99,6 +106,8 @@ export interface Player {
   lastHitBy: string | null; // id penabrak terakhir
   lastHitT: number; // sisa detik kredit dorongan
   stats: Stats;
+  ghostX: number; // posisi kursor saat jadi hantu (tersingkir)
+  ghostCd: number; // jeda sampai boleh menjatuhkan petasan lagi
 }
 
 export interface Stats {
@@ -137,10 +146,11 @@ export interface Item {
   x0?: number; // titik awal jatuh (untuk goyangan)
   ph?: number; // fase goyangan
   sway?: number; // amplitudo goyangan; kosong = jatuh lurus
+  owner?: string; // id hantu yang menjatuhkan petasan ini
 }
 
 export interface GameEvent {
-  k: "bump" | "jump" | "grab" | "die" | "boom" | "match" | "trap";
+  k: "bump" | "jump" | "grab" | "die" | "boom" | "match" | "trap" | "ghost";
   x: number;
   y: number;
   p: number; // bump: kecepatan; grab: nilai
@@ -299,6 +309,8 @@ export class Game {
       lastHitBy: null,
       lastHitT: 0,
       stats: newStats(),
+      ghostX: CFG.W / 2,
+      ghostCd: 0,
     };
     this.players.set(p.id, p);
     this.place(p, rand(120, CFG.W - 120));
@@ -337,7 +349,26 @@ export class Game {
 
   jump(id: string) {
     const p = this.players.get(id);
-    if (p && !p.bot) p.jumpBuf = 0.12;
+    if (!p || p.bot) return;
+    if (p.state === "out") this.ghostDrop(p);
+    else p.jumpBuf = 0.12;
+  }
+
+  /** Pemain yang tersingkir ("hantu") menjatuhkan petasan di posisi kursornya. */
+  private ghostDrop(p: Player): boolean {
+    if (this.phase !== "playing" || p.ghostCd > 0 || this.count("bomb") >= CFG.BOMB_MAX + CFG.GHOST_EXTRA) return false;
+    this.items.push({ id: ++this.itemSeq, k: "bomb", x: p.ghostX, y: -30, vy: CFG.BOMB_V, landed: false, t: CFG.BOMB_FUSE, owner: p.id });
+    p.ghostCd = CFG.GHOST_CD;
+    this.events.push({ k: "ghost", x: p.ghostX, y: 0, p: 0, ids: [p.id] });
+    return true;
+  }
+
+  /** Host mengeluarkan pemain manusia (hanya saat lobi / akhir match). Return pemain yang dikeluarkan. */
+  kick(id: string): Player | null {
+    const p = this.players.get(id);
+    if (!p || p.bot || !this.idle) return null;
+    this.players.delete(id);
+    return p;
   }
 
   start(): boolean {
@@ -447,6 +478,10 @@ export class Game {
     p.stats.deaths++;
     p.state = p.lives > 0 ? "dead" : "out";
     p.respawnT = CFG.RESPAWN;
+    if (p.state === "out") {
+      p.ghostX = p.x;
+      p.ghostCd = CFG.GHOST_FIRST;
+    }
 
     // kredit bagi yang baru saja menabrak korban
     const attacker = p.lastHitT > 0 && p.lastHitBy ? this.players.get(p.lastHitBy) : undefined;
@@ -520,7 +555,13 @@ export class Game {
     const live: Player[] = [];
     for (const p of this.players.values()) {
       if (!p.connected) continue;
-      if (p.state === "out") continue;
+      if (p.state === "out") {
+        if (!p.bot) {
+          p.ghostX = Math.max(40, Math.min(CFG.W - 40, p.ghostX + p.ix * CFG.GHOST_SPEED * dt));
+          p.ghostCd = Math.max(0, p.ghostCd - dt);
+        }
+        continue;
+      }
       if (p.state === "dead") {
         p.respawnT -= dt;
         if (p.respawnT <= 0) this.respawn(p);
@@ -641,6 +682,14 @@ export class Game {
 
   // ---- amplop & bom ----
 
+  /** Pemimpin skor: unggul minimal LEADER_LEAD dari peringkat dua dan sudah punya >= 3 poin. */
+  leader(): Player | null {
+    const list = [...this.players.values()].sort((a, b) => b.score - a.score);
+    if (list.length === 0) return null;
+    const second = list[1]?.score ?? 0;
+    return list[0].score >= 3 && list[0].score - second >= CFG.LEADER_LEAD ? list[0] : null;
+  }
+
   private count(...kinds: ItemKind[]) {
     return this.items.filter((i) => kinds.includes(i.k)).length;
   }
@@ -659,7 +708,9 @@ export class Game {
     if (this.bombT <= 0) {
       this.bombT = rand(2.5, 5) - Math.min(1, this.elapsed / 60);
       if (this.count("bomb") < CFG.BOMB_MAX) {
-        this.items.push({ id: ++this.itemSeq, k: "bomb", x: rand(80, CFG.W - 80), y: -30, vy: CFG.BOMB_V, landed: false, t: CFG.BOMB_FUSE });
+        const lead = this.leader();
+        const x = lead && Math.random() < CFG.LEADER_BOMB_P ? Math.max(80, Math.min(CFG.W - 80, lead.x + rand(-CFG.LEADER_SPREAD, CFG.LEADER_SPREAD))) : rand(80, CFG.W - 80);
+        this.items.push({ id: ++this.itemSeq, k: "bomb", x, y: -30, vy: CFG.BOMB_V, landed: false, t: CFG.BOMB_FUSE });
       }
     }
   }
@@ -826,6 +877,7 @@ export class Game {
       aw: this.awards,
       host: this.hostId(),
       can: this.canStart(),
+      ld: this.leader()?.id ?? null,
       it: this.items.map((i) => ({
         i: i.id,
         k: i.k,
@@ -854,6 +906,8 @@ export class Game {
         b: p.bot,
         cn: p.connected,
         wn: p.wins,
+        gx: r1(p.ghostX),
+        gc: r1(p.ghostCd),
       })),
     };
   }
@@ -877,11 +931,17 @@ export class Game {
       bots: [...this.players.values()].filter((q) => q.bot).length,
       tl: Math.ceil(Math.max(0, this.timeLeft)),
       win: this.shownTarget,
+      nt: this.winScore,
       host: this.hostId() === id,
       can: this.canStart(),
       mw: this.winners.includes(id),
       tie: this.winners.length > 1,
       wn: p.wins,
+      gc: r1(p.ghostCd),
+      gx: r1(p.ghostX),
+      ...(this.hostId() === id
+        ? { ps: [...this.players.values()].filter((q) => !q.bot && q.id !== id).map((q) => ({ i: q.id, n: q.name, sh: q.shio, cn: q.connected })) }
+        : {}),
       sh: p.shio,
     };
   }

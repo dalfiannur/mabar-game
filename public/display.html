@@ -34,6 +34,7 @@
   #minijoin img { width: 100%; border-radius: .8vh; display: block; margin-bottom: .4vh; }
 
   #count { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 38vh; font-weight: 900; pointer-events: none; text-shadow: 0 0 6vh rgba(0,0,0,.8); }
+  #tips { position: fixed; left: 0; right: 0; top: 12vh; text-align: center; display: none; font-size: 3vh; font-weight: 700; color: #ffd35a; text-shadow: 0 0 2vh rgba(0,0,0,.95), 0 0 1vh rgba(0,0,0,.95); padding: 0 4vw; pointer-events: none; }
   #banner { position: fixed; left: 0; right: 0; top: 30vh; text-align: center; display: none; pointer-events: none; text-shadow: 0 0 4vh rgba(0,0,0,.9); }
   #banner .big { font-size: 9vh; font-weight: 900; }
   #banner .sub { font-size: 3.2vh; opacity: .9; margin-top: 1vh; }
@@ -78,9 +79,10 @@
 </div>
 <div id="minijoin"><img src="/qr.svg" alt="QR"><span>Scan untuk gabung</span></div>
 <div id="count"></div>
+<div id="tips">🕹 Geser kiri = jalan · 👆 Tap kanan = loncat (2×) · 🧧 Kumpulkan angpao · 🧨 Hindari petasan (kena = −1 nyawa &amp; mengecil)</div>
 <div id="banner"><div class="big" id="bt"></div><div class="sub" id="bs"></div><div id="awards"></div><div id="sess"></div></div>
 <div id="toast"></div>
-<div id="keys">[SPASI] mulai · [1/2/3] target 5/10/15 · [B] tambah bot · [C] hapus bot · [R] ke lobi · [F] layar penuh · [M] suara</div>
+<div id="keys">[SPASI] mulai · [1/2/3] target 5/10/15 · [B] tambah bot · [C] hapus bot · [R] ke lobi · [F] layar penuh · [M] suara · [N] musik</div>
 <div id="target"><span>🎯 Target angpao</span><button data-n="5">5</button><button data-n="10">10</button><button data-n="15">15</button></div>
 <div id="off">Menghubungkan ke server…</div>
 <div id="snd">🔇 Tekan tombol apa saja untuk menyalakan suara</div>
@@ -106,12 +108,26 @@ const known = {}; // id -> data pemain terakhir (warna, nama)
 const fw = [];
 let nextFw = 0;
 
+const KEY = new URLSearchParams(location.search).get("key") ?? "";
+let denied = false;
+
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  ws.onopen = () => { ws.send(JSON.stringify({ t: "display" })); $("off").style.display = "none"; };
-  ws.onclose = () => { $("off").style.display = "flex"; setTimeout(connect, 1000); };
+  ws.onopen = () => { ws.send(JSON.stringify({ t: "display", key: KEY })); $("off").style.display = "none"; };
+  ws.onclose = () => {
+    if (denied) return; // kunci salah: jangan mencoba terus
+    $("off").textContent = "Menghubungkan ke server…";
+    $("off").style.display = "flex";
+    setTimeout(connect, 1000);
+  };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
+    if (m.t === "denied") {
+      denied = true;
+      $("off").textContent = "🔒 Kunci layar tidak valid — buka alamat “Layar besar” yang dicetak di terminal server (…/?key=…)";
+      $("off").style.display = "flex";
+      return;
+    }
     if (m.t === "world") { world = m; return; }
     if (m.t !== "s") return;
     S = m; recvAt = performance.now();
@@ -129,6 +145,7 @@ addEventListener("keydown", (e) => {
   else if (e.code === "KeyR") tx({ t: "reset" });
   else if (e.code === "KeyF") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   else if (e.code === "KeyM") { muted = !muted; toast(muted ? "🔇 Suara dimatikan" : "🔊 Suara menyala", "#fff"); }
+  else if (e.code === "KeyN") { musicOn = !musicOn; toast(musicOn ? "🎵 Musik menyala" : "🔇 Musik dimatikan", "#fff"); }
   else if (TARGET_KEYS[e.code]) tx({ t: "target", n: TARGET_KEYS[e.code] });
 });
 const TARGET_KEYS = { Digit1: 5, Digit2: 10, Digit3: 15, Numpad1: 5, Numpad2: 10, Numpad3: 15 };
@@ -139,7 +156,7 @@ $("target").addEventListener("click", (e) => {
 
 // ---- suara (disintesis WebAudio, tanpa berkas) ----
 // Browser memblokir audio sebelum ada interaksi; tombol/klik pertama membukanya.
-let ac = null, master = null, noiseBuf = null, muted = false, lastBump = 0;
+let ac = null, master = null, musicGain = null, noiseBuf = null, muted = false, lastBump = 0;
 
 function unlockAudio() {
   if (!ac) {
@@ -148,6 +165,7 @@ function unlockAudio() {
     const limiter = ac.createDynamicsCompressor(); // cegah distorsi saat banyak suara menumpuk
     master.connect(limiter); limiter.connect(ac.destination);
     noiseBuf = makeNoise(ac);
+    musicGain = ac.createGain(); musicGain.gain.value = 0.28; musicGain.connect(master);
   }
   if (ac.state !== "running") ac.resume().then(() => { $("snd").style.display = ac.state === "running" ? "none" : "block"; });
   else $("snd").style.display = "none";
@@ -210,6 +228,44 @@ function play(name, arg) {
   SFX[name](ac, master, ac.currentTime, noiseBuf, arg);
 }
 
+// ---- musik latar: pentatonik (D E G A B) ala guzheng + tabuh lembut; makin cepat saat ada yang hampir menang ----
+const SCALE = [293.66, 329.63, 392, 440, 493.88, 587.33, 659.25, 783.99, 880];
+const PHRASES = [
+  [0, 2, 4, 2, 3, 2, 1, 0],
+  [4, 5, 4, 3, 2, 3, 1, 2],
+  [2, 4, 5, 7, 5, 4, 2, 3],
+  [0, 1, 2, 4, 3, 2, 1, 0],
+];
+let musicOn = true, nextNoteT = 0, musicStepNo = 0;
+
+function pluck(c, out, t, f, peak, dur) {
+  tone(c, out, t, "triangle", f, f * 0.99, peak, dur);
+  tone(c, out, t, "sine", f * 2, f * 2, peak * 0.2, dur * 0.5);
+}
+/** Satu langkah (seperdelapan birama): not melodi, bas di awal birama, tabuh saat bertanding. */
+function musicStep(c, out, t, nb, s, intense) {
+  const phrase = PHRASES[(s >> 3) % PHRASES.length], pos = s & 7;
+  if (Math.random() < 0.88) pluck(c, out, t, SCALE[phrase[pos]] * (pos === 7 && Math.random() < 0.3 ? 2 : 1), pos % 4 === 0 ? 0.5 : 0.32, 0.45);
+  if (pos === 0) pluck(c, out, t, SCALE[0] / 2, 0.45, 1.1);
+  if (intense) {
+    if (pos === 0 || pos === 4) tone(c, out, t, "sine", pos === 0 ? 130 : 180, 55, 0.55, 0.2);
+    if (pos % 2 === 1) noise(c, out, t, nb, "highpass", 6000, 8000, 0.06, 0.04);
+  }
+}
+function scheduleMusic() {
+  if (!ac || ac.state !== "running") return;
+  if (muted || !musicOn || !S) { nextNoteT = ac.currentTime + 0.1; return; }
+  const playing = S.ph === "playing";
+  const tense = playing && S.pl.some((p) => p.sc >= S.win - 2);
+  const dur = 60 / (playing ? (tense ? 146 : 118) : 96) / 2;
+  if (nextNoteT < ac.currentTime) nextNoteT = ac.currentTime + 0.05;
+  while (nextNoteT < ac.currentTime + 0.5) {
+    musicStep(ac, musicGain, nextNoteT, noiseBuf, musicStepNo++, playing || S.ph === "countdown");
+    nextNoteT += dur;
+  }
+}
+setInterval(scheduleMusic, 150);
+
 // ---- efek ----
 function burst(x, y, color, n, speed, up = 0) {
   for (let i = 0; i < n; i++) {
@@ -230,6 +286,7 @@ function onEvent(ev) {
     pops.push({ x: ev.x, y: ev.y - 90, t: 0, text: "🪤 +" + ev.p, c: atk ? atk.c : "#fff" });
   }
   else if (ev.k === "boom") { play("boom"); burst(ev.x, ev.y, "#ff9f1c", 40, 520); burst(ev.x, ev.y, "#ffd60a", 25, 380); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#ff9f1c", r: 60, big: true }); shake = Math.max(shake, 20); }
+  else if (ev.k === "ghost") { burst(ev.x, 70, col, 14, 220); pops.push({ x: ev.x, y: 110, t: 0, text: "👻🧨", c: col }); }
   else if (ev.k === "match") for (let i = 0; i < 6; i++) setTimeout(() => burst(Math.random() * 1600, 200 + Math.random() * 300, ["#ffd35a", "#ff4d4d", "#ff9f1c", "#fff1b8"][i % 4], 40, 420, 150), i * 220);
 }
 
@@ -256,7 +313,7 @@ function ui() {
   const cards = S.pl.map((p) => {
     const hearts = p.lv > 0 ? "❤".repeat(p.lv) + "🖤".repeat(LIVES - p.lv) : "💀";
     const dim = p.st === "out" || !p.cn;
-    return `<div class="card${dim ? " dim" : ""}${p.sz >= 1.25 ? " pw" : ""}"><span class="dot" style="background:${p.c}">${world.shios[p.sh].e}</span><span class="meta"><span class="nm">${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.sz !== 1 ? ` ${p.sz > 1 ? "⬆" : "⬇"}${p.sz}` : ""}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span><i class="prog" style="width:${Math.min(100, (p.sc / S.win) * 100)}%"></i></div>`;
+    return `<div class="card${dim ? " dim" : ""}${p.sz >= 1.25 ? " pw" : ""}"><span class="dot" style="background:${p.c}">${world.shios[p.sh].e}</span><span class="meta"><span class="nm">${S.ld === p.i ? "👑 " : ""}${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.st === "out" && !p.b ? "👻" : ""}${p.sz !== 1 ? ` ${p.sz > 1 ? "⬆" : "⬇"}${p.sz}` : ""}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span><i class="prog" style="width:${Math.min(100, (p.sc / S.win) * 100)}%"></i></div>`;
   });
   const mid = cards.length >> 1;
   const timer = lobby ? "" : S.ph === "countdown" ? "" : `<div id="timer" class="${S.tl <= 10 && S.ph === "playing" ? "low" : ""}"><span class="tg">🎯 ${S.win}</span><span class="tt">⏱ ${Math.ceil(S.tl)}</span></div>`;
@@ -266,6 +323,7 @@ function ui() {
   const c = $("count");
   c.style.display = S.ph === "countdown" ? "flex" : "none";
   c.textContent = Math.max(1, Math.ceil(S.pt));
+  $("tips").style.display = S.ph === "countdown" ? "block" : "none";
 
   const b = $("banner");
   if (S.ph === "matchEnd") {
@@ -337,6 +395,26 @@ function draw(now, dt) {
   for (const p of S.pl) {
     if (p.st !== "alive" || !p.cn) continue;
     drawPlayer(p, p.x + p.vx * ahead, p.y + p.vy * ahead, now);
+  }
+
+  // hantu (pemain tersingkir): kursor di atas + garis titik jatuh petasan
+  if (S.ph === "playing") {
+    for (const p of S.pl) {
+      if (p.st !== "out" || !p.cn || p.b) continue;
+      const ready = p.gc <= 0;
+      ctx.save();
+      ctx.globalAlpha = 0.75;
+      ctx.setLineDash([6, 12]); ctx.strokeStyle = p.c; ctx.lineWidth = ready ? 3 : 1.5;
+      ctx.beginPath(); ctx.moveTo(p.gx, 90); ctx.lineTo(p.gx, F); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(48,6,14,.8)"; ctx.beginPath(); ctx.arc(p.gx, 56, 30, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = p.c; ctx.lineWidth = 4; ctx.stroke();
+      if (!ready) { ctx.strokeStyle = "#fff"; ctx.beginPath(); ctx.arc(p.gx, 56, 36, -Math.PI / 2, -Math.PI / 2 + (1 - p.gc / 6) * Math.PI * 2); ctx.stroke(); }
+      ctx.font = "30px \"Noto Color Emoji\",\"Apple Color Emoji\",sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("👻", p.gx, 58);
+      ctx.font = "800 20px system-ui, sans-serif"; ctx.fillStyle = "#fff"; ctx.textBaseline = "alphabetic";
+      ctx.fillText(p.n + (ready ? " 🧨" : ""), p.gx, 112);
+      ctx.restore();
+    }
   }
 
   // partikel, ring, teks
@@ -459,6 +537,7 @@ function drawPlayer(p, x, y, now) {
   ctx.font = "800 24px system-ui, sans-serif"; ctx.textAlign = "center";
   ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,.75)"; ctx.fillStyle = "#fff";
   ctx.strokeText(p.n, x, y - r - 14); ctx.fillText(p.n, x, y - r - 14);
+  if (S.ld === p.i) { ctx.font = "30px \"Noto Color Emoji\",\"Apple Color Emoji\",sans-serif"; ctx.fillText("👑", x, y - r - 46); }
   ctx.restore();
 }
 
