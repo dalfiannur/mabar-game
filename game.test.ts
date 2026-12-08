@@ -488,3 +488,24 @@ test("target yang dipilih bertahan antar match", () => {
   expect(g.phase).toBe("lobby");
   expect(g.winScore).toBe(15);
 });
+
+test("mengubah target di layar akhir tidak mengubah target match yang baru selesai", () => {
+  const g = new Game();
+  const a = g.join("token-aaaaaaaa", "A")!;
+  g.join("token-bbbbbbbb", "B");
+  g.setTarget(5);
+  g.start();
+  run(g, CFG.COUNTDOWN + 0.1);
+  a.score = 5;
+  run(g, 0.05);
+  expect(g.phase).toBe("matchEnd");
+  expect(g.setTarget(15)).toBe(true);
+  const s = g.snapshot();
+  expect(s.win).toBe(5); // banner/progres tetap memakai target match tadi
+  expect(s.nt).toBe(15); // pilihan untuk match berikutnya
+  run(g, CFG.MATCH_END + 0.1);
+  expect(g.phase).toBe("lobby");
+  expect(g.snapshot().win).toBe(15);
+  g.start();
+  expect(g.matchTarget).toBe(15);
+});

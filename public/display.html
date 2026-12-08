@@ -24,7 +24,7 @@
   #timer.low .tt { color: #ff4d6d; opacity: 1; animation: b .5s infinite; }
   .prog { position: absolute; left: 0; bottom: 0; height: .6vh; background: #ffd35a; transition: width .2s; }
 
-  #lobby { position: fixed; left: 50%; top: 49%; transform: translate(-50%, -50%); width: 34vh; text-align: center; background: rgba(8,12,28,.88); border: .3vh solid rgba(255,255,255,.18); border-radius: 2.4vh; padding: 2.2vh; }
+  #lobby { position: fixed; left: 50%; top: 49.5%; transform: translate(-50%, -50%); width: 34vh; text-align: center; background: rgba(8,12,28,.88); border: .3vh solid rgba(255,255,255,.18); border-radius: 2.4vh; padding: 2.2vh; }
   #lobby h2 { margin: 0 0 1.2vh; font-size: 3.4vh; letter-spacing: .2vh; }
   #lobby img { width: 82%; margin: 0 auto; aspect-ratio: 1; border-radius: 1.4vh; background: #fff; display: block; }
   #lobby .how { margin-top: 1.2vh; font-size: 2.3vh; opacity: .95; }
@@ -248,10 +248,10 @@ function ui() {
   const lobby = S.ph === "lobby";
   $("lobby").style.display = lobby ? "block" : "none";
   $("minijoin").style.display = lobby ? "none" : "block";
-  $("lobbyHint").textContent = `🎯 Kumpulkan ${S.win} angpao lebih dulu! ` + (S.pl.length < 2 ? "Butuh minimal 2 pemain." : "Tekan SPASI atau MULAI di HP host.");
+  $("lobbyHint").textContent = `🎯 Kumpulkan ${S.win} angpao! ` + (S.pl.length < 2 ? "Butuh minimal 2 pemain." : "Tekan SPASI / MULAI di HP host.");
   const idle = S.ph === "lobby" || S.ph === "matchEnd";
   $("target").style.display = idle ? "flex" : "none";
-  for (const b of $("target").querySelectorAll("button")) b.classList.toggle("on", Number(b.dataset.n) === S.win);
+  for (const b of $("target").querySelectorAll("button")) b.classList.toggle("on", Number(b.dataset.n) === S.nt);
 
   const cards = S.pl.map((p) => {
     const hearts = p.lv > 0 ? "❤".repeat(p.lv) + "🖤".repeat(LIVES - p.lv) : "💀";

@@ -176,6 +176,11 @@ export class Game {
   winners: string[] = [];
   winBy: "score" | "time" | "wipe" | null = null;
   winScore: number = CFG.WIN_SCORE; // target aktif (dipilih di layar saat lobi / antar match)
+  /** Target match yang sedang/baru berjalan; berbeda dari winScore bila target untuk match berikutnya diubah di layar akhir. */
+  matchTarget: number = CFG.WIN_SCORE;
+  get shownTarget() {
+    return this.phase === "lobby" ? this.winScore : this.matchTarget;
+  }
   setTarget(n: number): boolean {
     if (!this.idle || !CFG.TARGETS.includes(n)) return false;
     this.winScore = n;
@@ -346,6 +351,7 @@ export class Game {
     this.timeLeft = CFG.MATCH_T;
     this.envT = 1;
     this.bombT = 6;
+    this.matchTarget = this.winScore;
     this.phase = "countdown";
     this.phaseT = CFG.COUNTDOWN;
     return true;
@@ -492,7 +498,7 @@ export class Game {
     if (this.phase === "playing") {
       this.stepItems(dt);
       const anyoneLeft = [...this.players.values()].some((p) => p.connected && p.state !== "out");
-      const reached = [...this.players.values()].some((p) => p.score >= this.winScore);
+      const reached = [...this.players.values()].some((p) => p.score >= this.matchTarget);
       if (reached) this.endMatch("score");
       else if (this.timeLeft <= 0) this.endMatch("time");
       else if (!anyoneLeft) this.endMatch("wipe");
@@ -787,7 +793,8 @@ export class Game {
       tl: r1(Math.max(0, this.timeLeft)),
       mw: this.winners,
       wb: this.winBy,
-      win: this.winScore,
+      win: this.shownTarget,
+      nt: this.winScore,
       aw: this.awards,
       host: this.hostId(),
       can: this.canStart(),
@@ -841,7 +848,7 @@ export class Game {
       n: this.connectedCount(),
       bots: [...this.players.values()].filter((q) => q.bot).length,
       tl: Math.ceil(Math.max(0, this.timeLeft)),
-      win: this.winScore,
+      win: this.shownTarget,
       host: this.hostId() === id,
       can: this.canStart(),
       mw: this.winners.includes(id),
