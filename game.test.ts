@@ -201,3 +201,14 @@ test("penghargaan: satu pemenang per kategori, seri tidak dapat", () => {
   expect(g.awards.find((w) => w.t === "Raja Jebakan")!.i).toBe(a.id);
   expect(titles).not.toContain("Kolektor Emas");
 });
+
+test("satu pemain + bot bisa mulai; bot tidak bisa ditambah saat match berjalan", () => {
+  const g = new Game();
+  g.join("token-aaaaaaaa", "A");
+  expect(g.canStart()).toBe(false);
+  g.addBot();
+  expect(g.canStart()).toBe(true);
+  expect(g.start()).toBe(true);
+  expect(g.idle).toBe(false);
+  expect(g.canStart()).toBe(false);
+});

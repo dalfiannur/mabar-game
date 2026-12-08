@@ -163,8 +163,13 @@ export class Game {
     return null;
   }
 
+  /** Sedang di antara match (lobi / layar akhir): boleh mulai dan kelola bot. */
+  get idle() {
+    return this.phase === "lobby" || this.phase === "matchEnd";
+  }
+
   canStart() {
-    return (this.phase === "lobby" || this.phase === "matchEnd") && this.connectedCount() >= CFG.MIN_PLAYERS;
+    return this.idle && this.connectedCount() >= CFG.MIN_PLAYERS;
   }
 
   // ---- join / leave ----
@@ -755,6 +760,7 @@ export class Game {
       pw: r1(p.power),
       rank,
       n: this.connectedCount(),
+      bots: [...this.players.values()].filter((q) => q.bot).length,
       tl: Math.ceil(Math.max(0, this.timeLeft)),
       host: this.hostId() === id,
       can: this.canStart(),
