@@ -17,6 +17,7 @@ Pemain scan QR di layar (HP & PC satu Wi-Fi) → langsung jadi kontroler.
 - Jebakan: petasan jatuh dari atas (menyala lalu meledak saat mendarat atau disentuh). Terkena ledakan = **-1 nyawa** (3 nyawa), muncul lagi kebal sebentar; nyawa habis = tersingkir. Ledakan juga mendorong pemain di sekitarnya.
 - Loncat (2x), tabrakan antar pemain memantul — dorong lawan ke jebakan.
 - Batas waktu cadangan 3 menit bila tak ada yang mencapai 10 (skor tertinggi menang); ubah dengan `MATCH_SECONDS=30 bun start` untuk uji cepat.
+- **Bot sengaja dibuat tidak sempurna** (reaksi lambat, kadang salah pilih angpao atau melamun, jarang menghindari petasan). Atur kemampuannya dengan `BOT_SKILL=0..1 bun start` (bawaan 0,3; 1 = jago).
 - **Jebak lawan = poin.** Jika korban kena petasan ≤3 detik setelah kamu menabraknya, kamu dapat +1.
 - **Kehilangan nyawa = angpao jatuh.** Korban kehilangan 1 poin yang jatuh sebagai angpao bisa direbut siapa saja.
 - Kemenangan dihitung selama sesi ("Juara malam ini"), dan di akhir match muncul penghargaan (Raja Jebakan, Raja Tabrakan, Kolektor Emas, Si Pelompat, Paling Sial).

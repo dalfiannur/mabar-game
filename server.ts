@@ -44,6 +44,7 @@ function qrSvg(text: string): string {
 // ---- game ----
 
 CFG.MATCH_T = Number(process.env.MATCH_SECONDS ?? CFG.MATCH_T); // durasi match, mis. MATCH_SECONDS=20 untuk uji cepat
+CFG.BOT_SKILL = Math.min(1, Math.max(0, Number(process.env.BOT_SKILL ?? CFG.BOT_SKILL))); // 0 pemula .. 1 jago, mis. BOT_SKILL=0.6 bun start
 const game = new Game();
 const sockets = new Map<string, Bun.ServerWebSocket<WsData>>(); // id pemain -> socket
 let pendingEvents: GameEvent[] = [];

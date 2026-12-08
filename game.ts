@@ -56,6 +56,7 @@ export const CFG = {
   BOMB_KILL: 130,
   BOMB_PUSH: 300,
   BOMB_MAX: 3,
+  BOT_SKILL: 0.3, // kemampuan bot 0..1 (0 = pemula, 1 = nyaris sempurna)
   PLATS: [
     { x1: 200, x2: 520, y: 640 },
     { x1: 1080, x2: 1400, y: 640 },
@@ -165,6 +166,7 @@ export const SHIOS: Shio[] = [
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export class Game {
   players = new Map<string, Player>();
@@ -191,6 +193,8 @@ export class Game {
   private itemSeq = 0;
   envT = 0; // hitung mundur spawn amplop (publik agar tes bisa menahan spawn acak)
   bombT = 0;
+  botSkill = CFG.BOT_SKILL;
+  private botMem = new Map<string, { t: number; dir: number; jump: boolean }>();
   awards: Award[] = [];
   private winsByToken = new Map<string, number>();
 
@@ -480,7 +484,7 @@ export class Game {
   // ---- simulasi ----
 
   tick(dt: number) {
-    this.botThink();
+    this.botThink(dt);
 
     if (this.phase === "countdown") {
       this.phaseT -= dt;
@@ -736,40 +740,57 @@ export class Game {
 
   // ---- bot ----
 
-  private botThink() {
+  /**
+   * Bot sengaja tidak sempurna: memutuskan arah hanya tiap 0,2–0,9 dtk (waktu reaksi),
+   * kadang salah pilih angpao atau melamun, jarang menghindari petasan, dan jalan tidak sepenuh tenaga.
+   */
+  private botThink(dt: number) {
     if (this.phase === "countdown") return;
+    const skill = this.botSkill;
     for (const p of this.players.values()) {
       if (!p.bot || p.state !== "alive") continue;
+      let m = this.botMem.get(p.id);
+      if (!m) {
+        m = { t: 0, dir: 0, jump: false };
+        this.botMem.set(p.id, m);
+      }
+      m.t -= dt;
+      if (m.t <= 0) {
+        m.t = lerp(0.9, 0.2, skill) * rand(0.6, 1.4);
+        m.jump = false;
 
-      // target: amplop terdekat
-      let target: Item | null = null;
-      let best = Infinity;
-      if (this.phase === "playing") {
-        for (const it of this.items) {
-          if (it.k === "bomb") continue;
+        const envs = this.phase === "playing" ? this.items.filter((it) => it.k !== "bomb") : [];
+        let target: Item | null = null;
+        let best = Infinity;
+        for (const it of envs) {
           const d = Math.abs(it.x - p.x) + Math.abs(it.y - p.y) * 0.5;
           if (d < best) {
             best = d;
             target = it;
           }
         }
-      }
-      let dir = target ? Math.sign(target.x - p.x) * (Math.abs(target.x - p.x) > 12 ? 1 : 0) : Math.sin(this.elapsed * 0.5 + p.x) * 0.3;
-      let wantJump = false;
-      if (target && target.y < p.y - 50 && Math.abs(target.x - p.x) < 220 && Math.random() < 0.1) wantJump = true;
-      if (Math.random() < 0.004) wantJump = true;
+        if (envs.length > 1 && Math.random() < (1 - skill) * 0.5) target = envs[Math.floor(Math.random() * envs.length)]; // salah pilih
 
-      // hindari bom
-      for (const it of this.items) {
-        if (it.k !== "bomb") continue;
-        if (Math.hypot(it.x - p.x, it.y - p.y) < 220) {
-          dir = Math.sign(p.x - it.x) || 1;
-          if (it.landed && Math.random() < 0.05) wantJump = true;
+        let dir = target ? Math.sign(target.x - p.x) * (Math.abs(target.x - p.x) > 12 ? 1 : 0) : Math.sin(this.elapsed * 0.5 + p.x) * 0.3;
+        if (Math.random() < (1 - skill) * 0.3) dir = Math.floor(Math.random() * 3) - 1; // melamun
+        if (target && target.y < p.y - 50 && Math.abs(target.x - p.x) < 220 && Math.random() < lerp(0.25, 0.9, skill)) m.jump = true;
+        if (Math.random() < 0.03) m.jump = true;
+
+        // hindari petasan: hanya yang dekat, dan tidak selalu sadar
+        for (const it of this.items) {
+          if (it.k !== "bomb") continue;
+          if (Math.hypot(it.x - p.x, it.y - p.y) < lerp(110, 220, skill) && Math.random() < lerp(0.35, 0.95, skill)) {
+            dir = Math.sign(p.x - it.x) || 1;
+            if (it.landed && Math.random() < 0.3) m.jump = true;
+          }
         }
+        m.dir = dir;
       }
-
-      p.ix = dir;
-      if (wantJump) p.jumpBuf = 0.12;
+      p.ix = m.dir * lerp(0.6, 1, skill);
+      if (m.jump) {
+        p.jumpBuf = 0.12;
+        m.jump = false;
+      }
     }
   }
 

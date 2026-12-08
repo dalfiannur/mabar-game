@@ -509,3 +509,22 @@ test("mengubah target di layar akhir tidak mengubah target match yang baru seles
   g.start();
   expect(g.matchTarget).toBe(15);
 });
+
+test("bot berkemampuan rendah mengumpulkan angpao jauh lebih lambat daripada bot jago", () => {
+  const totalTime = (skill: number) => {
+    let sum = 0;
+    for (let m = 0; m < 7; m++) {
+      const g = new Game();
+      g.botSkill = skill;
+      g.join("token-aaaaaaaa", "Diam");
+      g.addBot();
+      g.start();
+      let t = 0;
+      while (g.phase !== "matchEnd" && t++ < 60 * 400) g.tick(1 / 60);
+      sum += g.elapsed;
+    }
+    return sum;
+  };
+  // selisih sekitar 2,5x pada simulasi; ambang 1,5x memberi margin untuk keacakan
+  expect(totalTime(0.1)).toBeGreaterThan(totalTime(1) * 1.5);
+});
