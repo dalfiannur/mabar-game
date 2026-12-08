@@ -359,3 +359,26 @@ test("tumbuh lalu mengecil saat berdiri di platform: kaki tetap di platform, tid
   expect(a.r).toBeCloseTo(CFG.PR * 0.8, 0);
   expect(a.y + a.r).toBeCloseTo(pl.y, 0);
 });
+
+test("karakter ukuran maksimum masih bisa naik ke platform dengan lompat ganda (ada margin)", () => {
+  const need = CFG.FLOOR - CFG.PLATS[0].y; // tinggi telapak dari lantai ke permukaan platform
+  let best = 0;
+  for (let delay = 8; delay <= 40; delay += 4) {
+    const { g, a, b } = setup();
+    b.x = 1500;
+    a.size = CFG.SIZE_MAX;
+    a.r = CFG.PR * CFG.SIZE_MAX;
+    a.x = (CFG.PLATS[0].x1 + CFG.PLATS[0].x2) / 2;
+    a.y = CFG.FLOOR - a.r;
+    a.grounded = true;
+    g.jump(a.id);
+    let minFeet = a.y + a.r;
+    for (let i = 0; i < 90; i++) {
+      if (i === delay) g.jump(a.id); // lompatan kedua pada waktu berbeda-beda
+      g.tick(1 / 60);
+      minFeet = Math.min(minFeet, a.y + a.r);
+    }
+    best = Math.max(best, CFG.FLOOR - minFeet);
+  }
+  expect(best).toBeGreaterThan(need + 30);
+});

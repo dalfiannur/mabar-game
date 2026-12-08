@@ -36,7 +36,7 @@ export const CFG = {
   SIZE_GOLD: 0.25, // angpao emas
   SIZE_BOMB: 0.3, // pengurang skala per ledakan yang mengenai
   SIZE_SLOW: 1, // percepatan jalan = 1 / skala^SIZE_SLOW: karakter besar lebih lambat
-  JUMP_SLOW: 0.5, // kecepatan lompat = 1 / skala^JUMP_SLOW
+  JUMP_SLOW: 0.25, // kecepatan lompat = 1 / skala^JUMP_SLOW (ringan: ukuran ×2 tetap bisa naik ke platform)
   PUSH_VN: 320, // dorongan minimum bila ukuran dua pemain berbeda jauh
   PUSH_MIN_DIFF: 0.15, // selisih skala minimum untuk dorongan ekstra
   TRAP_CREDIT: 1, // poin bagi yang menabrak korban sesaat sebelum kena bom
