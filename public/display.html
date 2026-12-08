@@ -181,25 +181,9 @@ function draw(now, dt) {
     ctx.fillStyle = "#6c74d6"; ctx.fillRect(p.x1, p.y, p.x2 - p.x1, 5);
   }
 
-  // lantai + jebakan duri
+  // lantai
   ctx.fillStyle = "#1a1d3d"; ctx.fillRect(0, F, world.W, world.H - F);
   ctx.fillStyle = "#4cc9f0"; ctx.fillRect(0, F, world.W, 4);
-  world.slots.forEach((s, i) => {
-    const st = S.tr[i], x0 = s.x - s.w / 2;
-    ctx.fillStyle = "#0a0c1f"; ctx.fillRect(x0, F, s.w, world.H - F);
-    if (st === 1) {
-      const a = 0.25 + 0.25 * Math.sin(now / 60);
-      ctx.fillStyle = `rgba(255,77,109,${a})`; ctx.fillRect(x0, F - world.spikeH, s.w, world.spikeH);
-    }
-    const h = st === 2 ? world.spikeH : st === 1 ? world.spikeH * 0.45 + Math.sin(now / 40) * 4 : 8;
-    const n = Math.round(s.w / 22), tw = s.w / n;
-    ctx.fillStyle = st === 0 ? "#5b6088" : st === 1 ? "#ffb3c1" : "#e8ecff";
-    ctx.beginPath();
-    for (let k = 0; k < n; k++) { ctx.moveTo(x0 + k * tw, F + 2); ctx.lineTo(x0 + k * tw + tw / 2, F - h); ctx.lineTo(x0 + (k + 1) * tw, F + 2); }
-    ctx.fill();
-    ctx.strokeStyle = st === 2 ? "#ff4d6d" : "rgba(255,255,255,.15)"; ctx.lineWidth = 3;
-    ctx.strokeRect(x0, F, s.w, world.H - F);
-  });
 
   // item
   for (const it of S.it) drawItem(it, now);

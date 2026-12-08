@@ -27,14 +27,17 @@ test("start butuh minimal 2 pemain; reconnect memakai token yang sama", () => {
   expect(g.join("token-aaaaaaaa", "A2")!.id).toBe(a.id);
 });
 
-test("terkena duri mengurangi nyawa lalu respawn kebal sementara", () => {
-  const { g, a } = setup();
-  const slot = CFG.SLOTS[0];
-  g.elapsed = SPIKE_ARMED_AT(slot.off);
-  a.x = slot.x;
-  a.y = CFG.FLOOR - CFG.PR;
-  a.vx = a.vy = 0;
+/** Taruh bom mendarat dengan sumbu hampir habis, lalu biarkan meledak. */
+function explodeAt(g: Game, x: number) {
+  g.items.push({ id: 100 + g.items.length, k: "bomb", x, y: CFG.FLOOR - CFG.BOMB_R, vy: 0, landed: true, t: 0.01 });
   run(g, 0.05);
+}
+
+test("terkena bom mengurangi nyawa lalu respawn kebal sementara", () => {
+  const { g, a } = setup();
+  a.x = 400;
+  a.y = CFG.FLOOR - CFG.PR;
+  explodeAt(g, 400);
   expect(a.lives).toBe(CFG.LIVES - 1);
   expect(a.state).toBe("dead");
   run(g, CFG.RESPAWN + 0.1);
@@ -42,29 +45,24 @@ test("terkena duri mengurangi nyawa lalu respawn kebal sementara", () => {
   expect(a.inv).toBeGreaterThan(0);
 });
 
-test("loncat di atas duri aman; lompat saat armed tidak mengurangi nyawa", () => {
+test("pemain kebal tidak kehilangan nyawa oleh bom", () => {
   const { g, a } = setup();
-  const slot = CFG.SLOTS[0];
-  g.elapsed = SPIKE_ARMED_AT(slot.off);
-  a.x = slot.x;
-  a.y = CFG.FLOOR - CFG.PR - CFG.SPIKE_H - 10;
-  a.vx = a.vy = 0;
-  a.grounded = false;
-  g.tick(1 / 60);
+  a.x = 400;
+  a.y = CFG.FLOOR - CFG.PR;
+  a.inv = 1;
+  explodeAt(g, 400);
   expect(a.lives).toBe(CFG.LIVES);
+  expect(a.state).toBe("alive");
 });
 
-test("nyawa habis -> out, tidak respawn; match selesai bila semua out", () => {
+test("nyawa habis -> match selesai bila semua pemain habis nyawa", () => {
   const { g, a, b } = setup();
   a.lives = 1;
   b.lives = 1;
-  const slot = CFG.SLOTS[0];
-  g.elapsed = SPIKE_ARMED_AT(slot.off);
-  a.x = b.x = slot.x;
+  a.x = 620;
+  b.x = 780;
   a.y = b.y = CFG.FLOOR - CFG.PR;
-  a.x -= 80;
-  b.x += 80;
-  run(g, 0.05);
+  explodeAt(g, 700);
   expect(a.lives).toBe(0);
   expect(b.lives).toBe(0);
   expect(g.phase).toBe("matchEnd");
@@ -73,13 +71,11 @@ test("nyawa habis -> out, tidak respawn; match selesai bila semua out", () => {
 test("pemain tanpa nyawa tetap out saat yang lain masih bermain", () => {
   const { g, a, b } = setup();
   a.lives = 1;
-  const slot = CFG.SLOTS[0];
-  g.elapsed = SPIKE_ARMED_AT(slot.off);
-  a.x = slot.x;
+  a.x = 400;
   a.y = CFG.FLOOR - CFG.PR;
-  b.x = 1500; // jauh dari duri
+  b.x = 1500; // jauh dari bom
   b.y = CFG.FLOOR - CFG.PR;
-  run(g, 0.05);
+  explodeAt(g, 400);
   expect(a.state).toBe("out");
   run(g, CFG.RESPAWN + 1);
   expect(a.state).toBe("out");
@@ -133,10 +129,3 @@ test("waktu habis: pemilik skor tertinggi menang", () => {
   expect(g.phase).toBe("matchEnd");
   expect(g.winners).toEqual([a.id]);
 });
-
-/** Waktu `elapsed` agar duri dengan offset tertentu berada di fase armed. */
-function SPIKE_ARMED_AT(off: number) {
-  const cycle = CFG.SPIKE_SAFE + CFG.SPIKE_WARN + CFG.SPIKE_ARMED;
-  const target = CFG.SPIKE_SAFE + CFG.SPIKE_WARN + 0.2;
-  return (((target - off) % cycle) + cycle) % cycle;
-}

@@ -12,7 +12,7 @@ Pemain scan QR di layar (HP & PC satu Wi-Fi) → langsung jadi kontroler.
 
 ## Aturan
 - Amplop jatuh dari atas: merah +1, emas +3. Ambil amplop → **power dorong** 4 dtk (emas 6 dtk).
-- Jebakan: duri lantai (berkedip merah lalu keluar) dan bom jatuh. Terkena jebakan = **-1 nyawa** (3 nyawa), muncul lagi kebal sebentar; nyawa habis = tersingkir.
+- Jebakan: bom jatuh dari atas (menyala lalu meledak saat mendarat atau disentuh). Terkena ledakan = **-1 nyawa** (3 nyawa), muncul lagi kebal sebentar; nyawa habis = tersingkir. Ledakan juga mendorong pemain di sekitarnya.
 - Loncat (2x), tabrakan antar pemain memantul — dorong lawan ke jebakan.
 - Match 75 detik; skor tertinggi menang.
 

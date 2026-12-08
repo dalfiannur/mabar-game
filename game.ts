@@ -1,16 +1,11 @@
 // "Rebut Amplop": tampak samping, gravitasi, loncat, tabrakan memantul.
-// Amplop jatuh dari atas; pemain berebut sambil menghindari jebakan (duri lantai & bom)
+// Amplop jatuh dari atas; pemain berebut sambil menghindari bom jatuh
 // atau mendorong lawan ke arah jebakan. Murni logika (tanpa I/O).
 
 export interface Platform {
   x1: number;
   x2: number;
   y: number;
-}
-export interface SpikeSlot {
-  x: number; // pusat
-  w: number; // lebar
-  off: number; // offset fase (detik)
 }
 
 export const CFG = {
@@ -50,24 +45,13 @@ export const CFG = {
   BOMB_FUSE: 1.2,
   BOMB_KILL: 130,
   BOMB_PUSH: 300,
-  BOMB_MAX: 2,
-  SPIKE_H: 45,
-  SPIKE_SAFE: 2,
-  SPIKE_WARN: 0.8,
-  SPIKE_ARMED: 1.4,
+  BOMB_MAX: 3,
   PLATS: [
     { x1: 200, x2: 520, y: 640 },
     { x1: 1080, x2: 1400, y: 640 },
     { x1: 640, x2: 960, y: 470 },
   ] satisfies Platform[],
-  SLOTS: [
-    { x: 330, w: 220, off: 0 },
-    { x: 800, w: 220, off: 1.4 },
-    { x: 1270, w: 220, off: 2.8 },
-  ] satisfies SpikeSlot[],
 };
-
-const SPIKE_CYCLE = CFG.SPIKE_SAFE + CFG.SPIKE_WARN + CFG.SPIKE_ARMED;
 
 export type Phase = "lobby" | "countdown" | "playing" | "matchEnd";
 export type PState = "alive" | "dead" | "out";
@@ -112,7 +96,7 @@ export interface GameEvent {
   k: "bump" | "jump" | "grab" | "die" | "boom" | "match";
   x: number;
   y: number;
-  p: number; // bump: kecepatan; grab: nilai; die: 0 duri / 1 bom
+  p: number; // bump: kecepatan; grab: nilai
   ids: string[];
 }
 
@@ -148,14 +132,6 @@ export class Game {
 
   canStart() {
     return (this.phase === "lobby" || this.phase === "matchEnd") && this.connectedCount() >= CFG.MIN_PLAYERS;
-  }
-
-  /** 0 aman, 1 peringatan, 2 duri keluar (mematikan). */
-  spikeState(i: number): 0 | 1 | 2 {
-    if (this.phase !== "playing") return 0;
-    const t = (this.elapsed + CFG.SLOTS[i].off) % SPIKE_CYCLE;
-    if (t < CFG.SPIKE_SAFE) return 0;
-    return t < CFG.SPIKE_SAFE + CFG.SPIKE_WARN ? 1 : 2;
   }
 
   // ---- join / leave ----
@@ -308,13 +284,13 @@ export class Game {
     this.events.push({ k: "match", x: CFG.W / 2, y: CFG.H / 2, p: 0, ids: this.winners });
   }
 
-  private kill(p: Player, kind: 0 | 1) {
+  private kill(p: Player) {
     if (p.state !== "alive" || p.inv > 0) return;
     p.lives--;
     p.power = 0;
     p.state = p.lives > 0 ? "dead" : "out";
     p.respawnT = CFG.RESPAWN;
-    this.events.push({ k: "die", x: p.x, y: p.y, p: kind, ids: [p.id] });
+    this.events.push({ k: "die", x: p.x, y: p.y, p: 0, ids: [p.id] });
   }
 
   private respawn(p: Player) {
@@ -347,7 +323,6 @@ export class Game {
 
     if (this.phase === "playing") {
       this.stepItems(dt);
-      this.checkSpikes();
       const anyoneLeft = [...this.players.values()].some((p) => p.connected && p.state !== "out");
       if (this.timeLeft <= 0 || !anyoneLeft) this.endMatch();
     } else if (this.phase === "matchEnd" && this.phaseT <= 0) {
@@ -462,17 +437,6 @@ export class Game {
     }
   }
 
-  private checkSpikes() {
-    for (let i = 0; i < CFG.SLOTS.length; i++) {
-      if (this.spikeState(i) !== 2) continue;
-      const s = CFG.SLOTS[i];
-      for (const p of this.players.values()) {
-        if (p.state !== "alive" || !p.connected) continue;
-        if (p.y + CFG.PR >= CFG.FLOOR - CFG.SPIKE_H && Math.abs(p.x - s.x) < s.w / 2 + CFG.PR * 0.3) this.kill(p, 0);
-      }
-    }
-  }
-
   // ---- amplop & bom ----
 
   private count(...kinds: ItemKind[]) {
@@ -490,7 +454,7 @@ export class Game {
     }
     this.bombT -= dt;
     if (this.bombT <= 0) {
-      this.bombT = rand(3.5, 6.5) - Math.min(1.5, this.elapsed / 40);
+      this.bombT = rand(2.5, 5) - Math.min(1, this.elapsed / 60);
       if (this.count("bomb") < CFG.BOMB_MAX) {
         this.items.push({ id: ++this.itemSeq, k: "bomb", x: rand(80, CFG.W - 80), y: -30, vy: CFG.BOMB_V, landed: false, t: CFG.BOMB_FUSE });
       }
@@ -559,7 +523,7 @@ export class Game {
       if (p.state !== "alive" || !p.connected) continue;
       const d = Math.hypot(p.x - b.x, p.y - b.y);
       if (d < CFG.BOMB_KILL) {
-        this.kill(p, 1);
+        this.kill(p);
         if (p.state === "alive") this.push(p, b, d); // kebal: tetap terpental
       } else if (d < CFG.BOMB_PUSH) {
         this.push(p, b, d);
@@ -610,20 +574,6 @@ export class Game {
         }
       }
 
-      // hindari duri yang sedang bersiap / keluar
-      CFG.SLOTS.forEach((s, i) => {
-        if (this.spikeState(i) === 0 || !p.grounded) return;
-        const half = s.w / 2 + CFG.PR;
-        const inside = Math.abs(p.x - s.x) < half;
-        const ahead = Math.abs(p.x + dir * 90 - s.x) < half;
-        if (inside) {
-          dir = Math.sign(p.x - s.x) || 1;
-          wantJump = this.spikeState(i) === 2 || Math.random() < 0.3;
-        } else if (ahead) {
-          dir = 0;
-        }
-      });
-
       p.ix = dir;
       if (wantJump) p.jumpBuf = 0.12;
     }
@@ -639,7 +589,7 @@ export class Game {
 
   /** Data statis dunia; dikirim sekali ke layar. */
   world() {
-    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, spikeH: CFG.SPIKE_H, plats: CFG.PLATS, slots: CFG.SLOTS, matchT: CFG.MATCH_T, lives: CFG.LIVES };
+    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, plats: CFG.PLATS, matchT: CFG.MATCH_T, lives: CFG.LIVES };
   }
 
   snapshot() {
@@ -650,7 +600,6 @@ export class Game {
       mw: this.winners,
       host: this.hostId(),
       can: this.canStart(),
-      tr: CFG.SLOTS.map((_, i) => this.spikeState(i)),
       it: this.items.map((i) => ({
         i: i.id,
         k: i.k,
