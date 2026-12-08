@@ -7,8 +7,10 @@ Game multiplayer lokal: 1 PC + layar besar sebagai arena, HP tiap pemain sebagai
 bun install
 bun start            # PUBLIC_URL=http://IP:3000/play bun start jika QR salah IP
 ```
-Buka `http://localhost:3000/` di PC (layar besar, tekan **F** untuk fullscreen).
+Buka `http://localhost:3000/` di PC (layar besar, tekan **F** untuk fullscreen). Dari PC server sendiri alamat itu otomatis dialihkan membawa **kunci layar** (`?key=…`).
 Pemain scan QR di layar (HP & PC satu Wi-Fi) → langsung jadi kontroler.
+
+**Kunci layar:** hanya halaman yang membawa kunci yang boleh mulai/reset/ganti target/menambah bot di layar besar; socket layar tanpa kunci ditolak. Kunci acak dicetak di terminal saat server start; tetapkan sendiri dengan `DISPLAY_KEY=…`. Bila layar dibuka dari perangkat lain atau lewat tunnel, pakai alamat berkunci itu (`http://IP:3000/?key=…`).
 
 ## Aturan
 - **Tujuan: lebih dulu mengumpulkan angpao sebanyak target** (pilihan **5 / 10 / 15**, bawaan 10). Pilih lewat tombol di layar besar (klik, atau tekan 1 / 2 / 3) sebelum mulai; terkunci saat match berjalan dan bertahan antar match. Angpao jatuh dari atas: merah +1, emas +3. Pemain pertama yang mencapai target langsung juara (kalau dua pemain mencapainya di saat yang sama, keduanya juara).
@@ -21,9 +23,14 @@ Pemain scan QR di layar (HP & PC satu Wi-Fi) → langsung jadi kontroler.
 - **Jebak lawan = poin.** Jika korban kena petasan ≤3 detik setelah kamu menabraknya, kamu dapat +1.
 - **Kehilangan nyawa = angpao jatuh.** Korban kehilangan 1 poin yang jatuh sebagai angpao bisa direbut siapa saja.
 - Kemenangan dihitung selama sesi ("Juara malam ini"), dan di akhir match muncul penghargaan (Raja Jebakan, Raja Tabrakan, Kolektor Emas, Si Pelompat, Paling Sial).
+- **Pemimpin skor 👑** (unggul ≥2 poin dan sudah ≥3) lebih sering jadi sasaran petasan (50% jatuh di dekatnya) supaya yang tertinggal bisa mengejar.
+- **Hantu 👻:** pemain yang nyawanya habis tidak menonton saja — geser kiri = pindahkan kursor di atas arena, tap = jatuhkan petasan (jeda 6 dtk). Petasan hantu tidak memberi poin.
 
 ## Kontrol
-HP (landscape): geser kiri = gerak (tarik ke bawah = turun dari platform), tap kanan = loncat. Setelah scan, ketuk "KETUK UNTUK MULAI" untuk layar penuh + kunci landscape (iOS Safari tidak mendukung kunci; putar HP manual). Host (pemain pertama) menekan MULAI.
-Layar: Spasi mulai · B tambah bot · C hapus bot · R ke lobi · F fullscreen · M bisukan suara. Efek suara (tabrakan, ambil angpao, ledakan petasan) disintesis di browser; browser baru memutar audio setelah tombol/klik pertama di layar besar.
+HP (landscape): geser kiri = gerak (tarik ke bawah = turun dari platform), tap kanan = loncat. Setelah scan, ketuk "KETUK UNTUK MULAI" untuk layar penuh + kunci landscape (iOS Safari tidak mendukung kunci; putar HP manual).
+**Host** (pemain pertama) punya bar tambahan di lobi / layar akhir: `− BOT` `🎯 target` (ganti 5→10→15) `👥` (daftar pemain + **Keluarkan**, untuk pemain AFK) `MULAI` `🏠 Lobi` `+ BOT`.
+Layar: Spasi mulai · 1/2/3 target · B tambah bot · C hapus bot · R ke lobi · F fullscreen · M bisukan suara · N musik. Efek suara dan musik latar (pentatonik ala guzheng, makin cepat saat ada yang hampir menang) disintesis di browser; browser baru memutar audio setelah tombol/klik pertama di layar besar.
 
-`bun test` menjalankan tes logika game.
+## Pengembangan & operasional
+- `bun test` — tes logika game dan tes integrasi server (HTTP + WebSocket). `bun run check` — pemeriksaan tipe (tsc). GitHub Actions menjalankan keduanya di setiap push.
+- **Docker:** `docker build -t mabar-game . && docker run -p 3000:3000 -e PUBLIC_URL=http://IP-HOST:3000/play mabar-game`. Kunci layar ada di `docker logs`; buka `http://IP-HOST:3000/?key=…`.

@@ -70,7 +70,9 @@ interface WsData {
   pid: string | null;
 }
 
-const send = (ws: Bun.ServerWebSocket<WsData>, m: unknown) => ws.send(JSON.stringify(m));
+const send = (ws: Bun.ServerWebSocket<WsData>, m: unknown): void => {
+  ws.send(JSON.stringify(m));
+};
 
 const server = Bun.serve<WsData>({
   port: PORT,

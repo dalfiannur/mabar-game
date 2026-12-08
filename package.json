@@ -5,6 +5,7 @@
   "scripts": {
     "start": "bun server.ts",
     "dev": "bun --hot server.ts",
+    "check": "tsc -p .",
     "test": "bun test"
   },
   "dependencies": {
