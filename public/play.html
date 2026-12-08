@@ -19,7 +19,7 @@
 
   #pad { position: fixed; inset: 0; --c: #4cc9f0; background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 18%, #4a0f1c), #12040a 72%); }
   #pad.dead { filter: grayscale(.8) brightness(.6); }
-  #pad.power { box-shadow: inset 0 0 60px 10px #ffd60a; }
+  #pad.big { box-shadow: inset 0 0 60px 10px #ffd60a; }
   #top { position: absolute; top: max(6px, env(safe-area-inset-top)); left: 0; right: 0; text-align: center; pointer-events: none; padding: 0 12px; }
   #info { display: flex; align-items: center; justify-content: center; gap: 14px; }
   #chip { display: inline-block; padding: 4px 14px; border-radius: 999px; background: var(--c); color: #06121f; font-weight: 800; font-size: 16px; }
@@ -95,7 +95,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const LIVES = 3, POWER_BAR = 6;
+const LIVES = 3;
 const token = sessionStorage.getItem("mabar-token") ?? (() => {
   const t = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
   sessionStorage.setItem("mabar-token", t);
@@ -165,7 +165,7 @@ function vib(m) {
 function render() {
   const gone = me.st !== "alive";
   $("pad").classList.toggle("dead", gone);
-  $("pad").classList.toggle("power", me.pw > 0);
+  $("pad").classList.toggle("big", me.sz >= 1.25);
   let s = "";
   switch (me.ph) {
     case "lobby": s = me.host ? (me.can ? "Kamu host — tekan MULAI saat semua siap" : "Kamu host — tambah BOT atau tunggu pemain lain") : "Menunggu host memulai…"; break;
@@ -173,21 +173,22 @@ function render() {
     case "playing":
       s = me.st === "out" ? "Nyawa habis! Tonton dulu 👀"
         : me.st === "dead" ? `Kena jebakan! Muncul lagi ${Math.ceil(me.rt)} dtk`
-        : me.pw > 0 ? "⚡ POWER! Tabrak lawan ke petasan!" : "Ambil angpao, hindari petasan!";
+        : me.sz >= 1.25 ? "⬆ BESAR! Lambat, tapi dorongannya kuat" : me.sz < 0.9 ? "⬇ Kecil: lincah, tapi mudah terpental" : "Ambil angpao, hindari petasan!";
       break;
     case "matchEnd": s = me.mw ? (me.tie ? "🏆 Kamu juara (seri)!" : "🏆 KAMU JUARA!") : `Game selesai — peringkat #${me.rank}`; break;
   }
   $("status").textContent = s;
   $("lives").textContent = me.ph === "lobby" ? "" : me.lv > 0 ? "❤".repeat(me.lv) + "🖤".repeat(LIVES - me.lv) : "💀";
-  $("score").textContent = me.ph === "lobby" ? `${me.n} pemain` : `🧧 ${me.sc} · #${me.rank} · ⏱ ${me.tl}s`;
+  $("score").textContent = me.ph === "lobby" ? `${me.n} pemain` : `🧧 ${me.sc} · #${me.rank} · ⏱ ${me.tl}s · ×${me.sz}`;
   $("hostbar").style.display = me.host && (me.ph === "lobby" || me.ph === "matchEnd") ? "flex" : "none";
   $("start").style.display = me.can ? "block" : "none";
   $("botdel").style.display = me.bots > 0 ? "block" : "none";
   $("botadd").textContent = me.bots > 0 ? `+ BOT (${me.bots})` : "+ BOT";
   $("change").style.display = me.ph === "lobby" || me.ph === "matchEnd" ? "block" : "none";
-  const pb = $("powbar");
-  pb.style.visibility = me.pw > 0 ? "visible" : "hidden";
-  pb.firstElementChild.style.width = Math.min(100, (me.pw / POWER_BAR) * 100) + "%";
+  const pb = $("powbar"); // bar ukuran
+  pb.style.visibility = me.ph === "lobby" ? "hidden" : "visible";
+  pb.firstElementChild.style.width = Math.round(me.szn * 100) + "%";
+  pb.firstElementChild.style.background = me.sz >= 1.25 ? "#ffd60a" : me.sz < 0.9 ? "#7fdcff" : "#fff";
 }
 
 // ---- join ----

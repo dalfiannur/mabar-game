@@ -11,9 +11,9 @@ Buka `http://localhost:3000/` di PC (layar besar, tekan **F** untuk fullscreen).
 Pemain scan QR di layar (HP & PC satu Wi-Fi) → langsung jadi kontroler.
 
 ## Aturan
-- Angpao jatuh dari atas: merah +1, emas +3. Ambil angpao → **power dorong** 4 dtk (emas 6 dtk).
+- Angpao jatuh dari atas: merah +1, emas +3.
 - **Karakter = 12 shio** (🐭🐮🐯🐰🐲🐍🐴🐐🐵🐔🐶🐷). Tiap pemain memilih shio sendiri di HP saat masuk (satu shio hanya untuk satu pemain), dan bisa menggantinya lewat tombol "Ganti shio" di lobi / layar akhir match.
-- **Karakter membesar** (×1,45; emas ×1,7) selama power dorong aktif, lalu mengecil lagi. Badan besar lebih sulit didorong dan lebih mudah menyambar angpao, tapi juga lebih mudah menabrak lawan.
+- **Ukuran karakter menetap sepanjang match.** Ambil angpao → **membesar** (merah +0,1; emas +0,25; maks ×2). Kena petasan → **mengecil** (−0,3; min ×0,7). Karakter besar **bergerak dan melompat lebih lambat, tapi dorongannya lebih kuat** (massa ∝ luas; ukuran sangat berbeda memberi dorongan ekstra) dan lebih mudah terkena ledakan. Karakter kecil lincah tapi mudah terpental.
 - Jebakan: petasan jatuh dari atas (menyala lalu meledak saat mendarat atau disentuh). Terkena ledakan = **-1 nyawa** (3 nyawa), muncul lagi kebal sebentar; nyawa habis = tersingkir. Ledakan juga mendorong pemain di sekitarnya.
 - Loncat (2x), tabrakan antar pemain memantul — dorong lawan ke jebakan.
 - Match 75 detik (`MATCH_SECONDS=20 bun start` untuk uji cepat); skor tertinggi menang.

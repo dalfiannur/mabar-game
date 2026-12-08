@@ -30,14 +30,17 @@ export const CFG = {
   INVULN: 1.6,
   MAX_PLAYERS: 8,
   LIVES: 3,
-  POWER_T: 4, // detik kekuatan setelah ambil amplop biasa
-  GOLD_POWER_T: 6,
-  POWER_MASS: 2.2, // massa efektif saat berkekuatan: sulit didorong, mendorong lebih jauh
-  POWER_VN: 320, // dorongan minimum saat menabrak lawan
+  SIZE_MIN: 0.7, // skala terkecil (kena petasan -> mengecil)
+  SIZE_MAX: 2, // skala terbesar (ambil angpao -> membesar)
+  SIZE_GRAB: 0.1, // tambahan skala per angpao biasa
+  SIZE_GOLD: 0.25, // angpao emas
+  SIZE_BOMB: 0.3, // pengurang skala per ledakan yang mengenai
+  SIZE_SLOW: 1, // percepatan jalan = 1 / skala^SIZE_SLOW: karakter besar lebih lambat
+  JUMP_SLOW: 0.5, // kecepatan lompat = 1 / skala^JUMP_SLOW
+  PUSH_VN: 320, // dorongan minimum bila ukuran dua pemain berbeda jauh
+  PUSH_MIN_DIFF: 0.15, // selisih skala minimum untuk dorongan ekstra
   TRAP_CREDIT: 1, // poin bagi yang menabrak korban sesaat sebelum kena bom
   CREDIT_T: 3, // detik tabrakan masih dihitung sebagai "dorongan"
-  GROW: 1.45, // skala ukuran karakter selama power (angpao biasa)
-  GOLD_GROW: 1.7, // angpao emas
   GROW_RATE: 10, // kecepatan membesar/mengecil (per detik)
   MIN_PLAYERS: 2,
   ENV_R: 26,
@@ -85,9 +88,8 @@ export interface Player {
   inv: number;
   score: number;
   lives: number;
-  power: number; // sisa detik kekuatan dorong
+  size: number; // skala ukuran (menetap: angpao membesarkan, petasan mengecilkan)
   r: number; // radius saat ini (membesar setelah ambil angpao)
-  growTo: number; // skala target selama power
   wins: number; // kemenangan match selama sesi (bertahan lewat token)
   lastHitBy: string | null; // id penabrak terakhir
   lastHitT: number; // sisa detik kredit dorongan
@@ -268,9 +270,8 @@ export class Game {
       inv: 0,
       score: 0,
       lives: CFG.LIVES,
-      power: 0,
+      size: 1,
       r: CFG.PR,
-      growTo: 1,
       wins: this.winsByToken.get(token) ?? 0,
       lastHitBy: null,
       lastHitT: 0,
@@ -367,9 +368,8 @@ export class Game {
     p.grounded = true;
     p.state = "alive";
     p.inv = 0;
-    p.power = 0;
+    p.size = 1;
     p.r = CFG.PR;
-    p.growTo = 1;
   }
 
   private endMatch() {
@@ -416,7 +416,7 @@ export class Game {
   private kill(p: Player) {
     if (p.state !== "alive" || p.inv > 0) return;
     p.lives--;
-    p.power = 0;
+    p.size = Math.max(CFG.SIZE_MIN, p.size - CFG.SIZE_BOMB);
     p.stats.deaths++;
     p.state = p.lives > 0 ? "dead" : "out";
     p.respawnT = CFG.RESPAWN;
@@ -451,9 +451,8 @@ export class Game {
   private respawn(p: Player) {
     p.state = "alive";
     p.x = rand(120, CFG.W - 120);
-    p.y = CFG.PR;
-    p.r = CFG.PR;
-    p.growTo = 1;
+    p.r = CFG.PR * p.size; // ukuran tetap terbawa setelah respawn
+    p.y = p.r;
     p.vx = p.vy = p.ix = p.iy = 0;
     p.jumps = 2;
     p.grounded = false;
@@ -498,19 +497,19 @@ export class Game {
         continue;
       }
       p.inv = Math.max(0, p.inv - dt);
-      p.power = Math.max(0, p.power - dt);
       p.lastHitT = Math.max(0, p.lastHitT - dt);
-      const nr = p.r + (CFG.PR * (p.power > 0 ? p.growTo : 1) - p.r) * Math.min(1, CFG.GROW_RATE * dt);
+      const nr = p.r + (CFG.PR * p.size - p.r) * Math.min(1, CFG.GROW_RATE * dt);
       if (p.grounded) p.y -= nr - p.r; // kaki tetap menapak (tidak amblas / melayang) saat ukuran berubah
       p.r = nr;
       p.pb = p.y + p.r;
-      p.vx += p.ix * (p.grounded ? CFG.GROUND_ACCEL : CFG.AIR_ACCEL) * dt;
+      const scale = p.r / CFG.PR;
+      p.vx += (p.ix * (p.grounded ? CFG.GROUND_ACCEL : CFG.AIR_ACCEL) * dt) / Math.pow(scale, CFG.SIZE_SLOW);
       const drag = p.grounded ? (Math.abs(p.ix) < 0.05 ? CFG.STOP_DRAG : CFG.GROUND_DRAG) : CFG.AIR_DRAG;
       p.vx *= Math.exp(-drag * dt);
 
       p.jumpBuf = Math.max(0, p.jumpBuf - dt);
       if (p.jumpBuf > 0 && p.jumps > 0) {
-        p.vy = p.jumps === 2 ? -CFG.JUMP_V : -CFG.JUMP2_V;
+        p.vy = -(p.jumps === 2 ? CFG.JUMP_V : CFG.JUMP2_V) / Math.pow(scale, CFG.JUMP_SLOW);
         p.jumps--;
         p.jumpBuf = 0;
         this.events.push({ k: "jump", x: p.x, y: p.y + p.r, p: 0, ids: [p.id] });
@@ -541,8 +540,10 @@ export class Game {
         }
         dx /= d;
         dy /= d;
-        const ma = a.power > 0 ? CFG.POWER_MASS : 1;
-        const mb = b.power > 0 ? CFG.POWER_MASS : 1;
+        const za = a.r / CFG.PR;
+        const zb = b.r / CFG.PR;
+        const ma = za * za; // massa ~ luas: besar susah didorong, mendorong lebih kuat
+        const mb = zb * zb;
         const overlap = a.r + b.r - d;
         const sa = (overlap * mb) / (ma + mb);
         const sb = (overlap * ma) / (ma + mb);
@@ -555,8 +556,9 @@ export class Game {
         else if (dy < -0.6) b.jumps = 2;
         const vn = (a.vx - b.vx) * dx + (a.vy - b.vy) * dy;
         if (vn <= 0) continue;
-        // hanya satu pihak berkekuatan: dorongan minimum supaya terasa
-        const vnEff = a.power > 0 !== b.power > 0 ? Math.max(vn, CFG.POWER_VN) : vn;
+        // ukuran berbeda jauh: dorongan minimum supaya yang besar terasa kuat
+        const diff = Math.abs(za - zb);
+        const vnEff = diff > CFG.PUSH_MIN_DIFF ? Math.max(vn, CFG.PUSH_VN * Math.min(1, diff)) : vn;
         const j2 = ((1 + CFG.REST) * vnEff) / (1 / ma + 1 / mb);
         a.vx -= (j2 / ma) * dx;
         a.vy -= (j2 / ma) * dy;
@@ -679,8 +681,7 @@ export class Game {
           const value = it.k === "gold" ? 3 : 1;
           best.score += value;
           if (it.k === "gold") best.stats.golds++;
-          best.power = it.k === "gold" ? CFG.GOLD_POWER_T : CFG.POWER_T;
-          best.growTo = it.k === "gold" ? CFG.GOLD_GROW : CFG.GROW;
+          best.size = Math.min(CFG.SIZE_MAX, best.size + (it.k === "gold" ? CFG.SIZE_GOLD : CFG.SIZE_GRAB));
           this.items.splice(this.items.indexOf(it), 1);
           this.events.push({ k: "grab", x: it.x, y: it.y, p: value, ids: [best.id] });
         }
@@ -694,7 +695,7 @@ export class Game {
     for (const p of this.players.values()) {
       if (p.state !== "alive" || !p.connected) continue;
       const d = Math.hypot(p.x - b.x, p.y - b.y);
-      if (d < CFG.BOMB_KILL) {
+      if (d < CFG.BOMB_KILL + (p.r - CFG.PR)) { // badan besar lebih mudah kena
         this.kill(p);
         if (p.state === "alive") this.push(p, b, d); // kebal: tetap terpental
       } else if (d < CFG.BOMB_PUSH) {
@@ -794,7 +795,7 @@ export class Game {
         st: p.state,
         rt: r1(Math.max(0, p.respawnT)),
         inv: p.inv > 0,
-        pw: r1(p.power),
+        sz: Math.round(p.size * 100) / 100,
         lv: p.lives,
         g: p.grounded,
         sc: p.score,
@@ -817,7 +818,8 @@ export class Game {
       rt: r1(Math.max(0, p.respawnT)),
       sc: p.score,
       lv: p.lives,
-      pw: r1(p.power),
+      sz: Math.round(p.size * 100) / 100,
+      szn: (p.size - CFG.SIZE_MIN) / (CFG.SIZE_MAX - CFG.SIZE_MIN),
       rank,
       n: this.connectedCount(),
       bots: [...this.players.values()].filter((q) => q.bot).length,

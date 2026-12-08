@@ -82,31 +82,107 @@ test("pemain tanpa nyawa tetap out saat yang lain masih bermain", () => {
   expect(g.phase).toBe("playing");
 });
 
-test("amplop menambah skor dan memberi power; emas lebih besar", () => {
+test("angpao menambah skor dan membesarkan karakter secara menetap; emas lebih besar; ada batas atas", () => {
   const { g, a } = setup();
   g.items.push({ id: 1, k: "gold", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
   run(g, 0.02);
   expect(a.score).toBe(3);
-  expect(a.power).toBeGreaterThan(CFG.POWER_T - 0.1);
+  expect(a.size).toBeCloseTo(1 + CFG.SIZE_GOLD, 5);
   g.items.push({ id: 2, k: "env", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
   run(g, 0.02);
   expect(a.score).toBe(4);
+  expect(a.size).toBeCloseTo(1 + CFG.SIZE_GOLD + CFG.SIZE_GRAB, 5);
+  a.size = CFG.SIZE_MAX - 0.01;
+  g.items.push({ id: 3, k: "gold", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
+  run(g, 0.02);
+  expect(a.size).toBe(CFG.SIZE_MAX);
 });
 
-test("pemain berkekuatan mendorong lawan lebih jauh daripada tabrakan biasa", () => {
-  const shove = (power: number) => {
+test("karakter besar mendorong lawan lebih jauh daripada tabrakan biasa", () => {
+  const shove = (size: number) => {
     const { g, a, b } = setup();
+    a.size = size;
+    a.r = CFG.PR * size;
     a.x = 700;
-    b.x = 700 + CFG.PR * 2 + 2;
-    a.y = b.y = CFG.FLOOR - CFG.PR;
+    b.x = 700 + a.r + CFG.PR + 2;
+    a.y = CFG.FLOOR - a.r;
+    b.y = CFG.FLOOR - CFG.PR;
     a.vx = 300;
     b.vx = 0;
-    a.power = power;
     g.tick(1 / 60);
     g.tick(1 / 60);
     return b.vx;
   };
-  expect(shove(CFG.POWER_T)).toBeGreaterThan(shove(0) * 1.3);
+  expect(shove(1.6)).toBeGreaterThan(shove(1) * 1.3);
+});
+
+test("karakter besar bergerak lebih lambat dan melompat lebih rendah", () => {
+  const run1 = (size: number) => {
+    const { g, a, b } = setup();
+    b.x = 1500;
+    a.size = size;
+    a.r = CFG.PR * size;
+    a.x = 100;
+    a.y = CFG.FLOOR - a.r;
+    a.grounded = true;
+    g.setInput(a.id, 1, 0);
+    run(g, 0.8);
+    const dist = a.x - 100;
+    g.setInput(a.id, 0, 0);
+    run(g, 1.5); // berhenti
+    const y0 = a.y;
+    g.jump(a.id);
+    let minY = y0;
+    for (let i = 0; i < 40; i++) {
+      g.tick(1 / 60);
+      minY = Math.min(minY, a.y);
+    }
+    return { dist, rise: y0 - minY };
+  };
+  const small = run1(1);
+  const big = run1(1.8);
+  expect(big.dist).toBeLessThan(small.dist * 0.8);
+  expect(big.rise).toBeLessThan(small.rise * 0.9);
+});
+
+test("kena petasan mengecilkan karakter (dibatasi SIZE_MIN); pemain kebal tidak mengecil", () => {
+  const { g, a, b } = setup();
+  b.x = 1500;
+  a.x = 400;
+  a.y = CFG.FLOOR - CFG.PR;
+  explodeAt(g, 400);
+  expect(a.size).toBeCloseTo(1 - CFG.SIZE_BOMB, 5);
+  run(g, CFG.RESPAWN + 0.2); // respawn membawa ukuran kecil
+  expect(a.state).toBe("alive");
+  expect(a.r).toBeCloseTo(CFG.PR * a.size, 1);
+  a.size = CFG.SIZE_MIN + 0.05;
+  a.inv = 0;
+  a.x = 400;
+  a.y = CFG.FLOOR - a.r;
+  explodeAt(g, 400);
+  expect(a.size).toBe(CFG.SIZE_MIN);
+  // kebal
+  const { g: g2, a: c } = setup();
+  c.x = 400;
+  c.y = CFG.FLOOR - CFG.PR;
+  c.inv = 3;
+  explodeAt(g2, 400);
+  expect(c.size).toBe(1);
+});
+
+test("badan besar lebih mudah terkena petasan (radius mematikan bertambah)", () => {
+  const hitAt = (size: number) => {
+    const { g, a, b } = setup();
+    b.x = 1500;
+    a.size = size;
+    a.r = CFG.PR * size;
+    a.x = 400 + CFG.BOMB_KILL + 20; // sedikit di luar radius mematikan normal
+    a.y = CFG.FLOOR - a.r;
+    explodeAt(g, 400);
+    return a.lives;
+  };
+  expect(hitAt(1)).toBe(CFG.LIVES);
+  expect(hitAt(1.8)).toBe(CFG.LIVES - 1);
 });
 
 test("bom meledak: membunuh yang dekat, mendorong yang agak jauh", () => {
@@ -239,25 +315,23 @@ test("ganti shio hanya saat lobi/akhir match", () => {
   expect(a.shio).toBe(7); // match berjalan: diabaikan
 });
 
-test("ambil angpao membuat karakter membesar lalu mengecil lagi setelah power habis", () => {
+test("ukuran menetap setelah ambil angpao (tidak mengecil sendiri) dan kaki tetap di lantai", () => {
   const { g, a, b } = setup();
   b.x = 1500;
   a.x = 400;
   a.y = CFG.FLOOR - CFG.PR;
   g.items.push({ id: 1, k: "env", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
   run(g, 0.6);
-  expect(a.r).toBeGreaterThan(CFG.PR * 1.4);
-  expect(a.r).toBeLessThanOrEqual(CFG.PR * CFG.GROW + 0.01);
-  expect(a.y + a.r).toBeLessThanOrEqual(CFG.FLOOR + 0.01); // tetap di atas lantai
-  run(g, CFG.POWER_T + 1);
-  expect(a.r).toBeCloseTo(CFG.PR, 0);
+  expect(a.r).toBeCloseTo(CFG.PR * (1 + CFG.SIZE_GRAB), 1);
+  expect(a.y + a.r).toBeLessThanOrEqual(CFG.FLOOR + 0.01);
+  run(g, 10);
+  expect(a.r).toBeCloseTo(CFG.PR * (1 + CFG.SIZE_GRAB), 1);
 });
 
 test("jari-jari besar dipakai di tabrakan: karakter besar tidak menembus lawan", () => {
   const { g, a, b } = setup();
-  a.r = CFG.PR * CFG.GROW;
-  a.power = 10;
-  a.growTo = CFG.GROW;
+  a.size = CFG.SIZE_MAX;
+  a.r = CFG.PR * CFG.SIZE_MAX;
   a.x = 400;
   a.y = CFG.FLOOR - a.r;
   b.x = 400 + a.r + CFG.PR - 5; // overlap dengan jari-jari besar
@@ -266,7 +340,7 @@ test("jari-jari besar dipakai di tabrakan: karakter besar tidak menembus lawan",
   expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThanOrEqual(a.r + b.r - 0.5);
 });
 
-test("tumbuh saat berdiri di platform (angpao emas): kaki tetap di platform, tidak jatuh menembus", () => {
+test("tumbuh lalu mengecil saat berdiri di platform: kaki tetap di platform, tidak jatuh menembus", () => {
   const { g, a, b } = setup();
   const pl = CFG.PLATS[0];
   b.x = 1500;
@@ -277,9 +351,11 @@ test("tumbuh saat berdiri di platform (angpao emas): kaki tetap di platform, tid
   run(g, 0.2); // mendarat stabil di platform
   g.items.push({ id: 5, k: "gold", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
   run(g, 1);
-  expect(a.r).toBeGreaterThan(CFG.PR * 1.6);
+  expect(a.r).toBeGreaterThan(CFG.PR * 1.2);
   expect(a.y + a.r).toBeCloseTo(pl.y, 0); // kaki tetap di atas platform
   expect(a.grounded).toBe(true);
-  run(g, CFG.GOLD_POWER_T + 1); // mengecil lagi tetap berdiri
+  a.size = 0.8; // mengecil (mis. kena petasan) tetap berdiri
+  run(g, 1);
+  expect(a.r).toBeCloseTo(CFG.PR * 0.8, 0);
   expect(a.y + a.r).toBeCloseTo(pl.y, 0);
 });
