@@ -870,6 +870,7 @@ export class Game {
       ph: this.phase,
       pt: r1(Math.max(0, this.phaseT)),
       tl: r1(Math.max(0, this.timeLeft)),
+      el: r1(this.elapsed),
       mw: this.winners,
       wb: this.winBy,
       win: this.shownTarget,

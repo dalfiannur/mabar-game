@@ -622,3 +622,11 @@ test("host bisa mengeluarkan pemain manusia hanya saat lobi/akhir match; bot tid
   expect(g.players.has(b.id)).toBe(false);
   expect(g.shioAvailable(b.shio)).toBe(true); // shio kembali bebas
 });
+
+test("snapshot memuat waktu berjalan (el) yang dipakai layar untuk menampilkan petunjuk awal", () => {
+  const { g } = setup();
+  expect(g.snapshot().el).toBeLessThan(0.5);
+  run(g, 3);
+  expect(g.snapshot().el).toBeGreaterThan(2.9);
+  expect(g.snapshot().el).toBeLessThan(3.2);
+});

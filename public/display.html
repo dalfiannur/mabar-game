@@ -323,7 +323,7 @@ function ui() {
   const c = $("count");
   c.style.display = S.ph === "countdown" ? "flex" : "none";
   c.textContent = Math.max(1, Math.ceil(S.pt));
-  $("tips").style.display = S.ph === "countdown" ? "block" : "none";
+  $("tips").style.display = S.ph === "countdown" || (S.ph === "playing" && S.el < 8) ? "block" : "none"; // terbaca lebih lama: hitung mundur + 8 dtk pertama
 
   const b = $("banner");
   if (S.ph === "matchEnd") {
