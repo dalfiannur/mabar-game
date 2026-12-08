@@ -127,6 +127,7 @@ function vib(m) {
   if (m.k === "bump") navigator.vibrate(Math.min(90, 20 + m.p / 8));
   else if (m.k === "jump") navigator.vibrate(10);
   else if (m.k === "grab") navigator.vibrate([30, 30, 60]);
+  else if (m.k === "trap") navigator.vibrate([40, 40, 120]);
   else if (m.k === "die") navigator.vibrate([150, 60, 250]);
   else if (m.k === "match") navigator.vibrate([60, 40, 60, 40, 240]);
 }

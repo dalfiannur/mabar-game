@@ -9,16 +9,16 @@
   html, body { margin: 0; height: 100%; background: #070b18; color: #fff; font-family: system-ui, sans-serif; overflow: hidden; cursor: none; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 
-  #hud { position: fixed; top: 1.2vh; left: 1vw; right: 1vw; height: 9vh; display: flex; align-items: center; justify-content: center; gap: 1vw; pointer-events: none; }
-  .card { display: flex; align-items: center; gap: 1vh; padding: .8vh 1.4vh; border-radius: 1.4vh; background: rgba(8,12,28,.72); border: .3vh solid transparent; min-width: 11vw; }
+  #hud { position: fixed; top: 1.2vh; left: .6vw; right: .6vw; height: 9vh; display: flex; align-items: center; justify-content: center; gap: .5vw; pointer-events: none; }
+  .card { display: flex; align-items: center; gap: .8vh; padding: .8vh 1.1vh; border-radius: 1.4vh; background: rgba(8,12,28,.72); border: .3vh solid transparent; flex: 1 1 0; min-width: 0; max-width: 13vw; overflow: hidden; }
   .card.dim { opacity: .4; }
   .card.pw { border-color: #ffd60a; box-shadow: 0 0 2vh #ffd60a88; }
-  .dot { width: 4.2vh; height: 4.2vh; border-radius: 50%; flex: none; }
-  .meta { display: flex; flex-direction: column; min-width: 0; }
-  .nm { font-size: 2.1vh; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 9vw; }
-  .hp { font-size: 1.8vh; letter-spacing: .1vh; }
-  .sc { font-size: 4.2vh; font-weight: 900; margin-left: auto; padding-left: .8vh; font-variant-numeric: tabular-nums; }
-  #timer { font-size: 6vh; font-weight: 900; min-width: 11vh; text-align: center; font-variant-numeric: tabular-nums; text-shadow: 0 0 2vh rgba(0,0,0,.8); }
+  .dot { width: 3.6vh; height: 3.6vh; border-radius: 50%; flex: none; }
+  .meta { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .nm { font-size: 2vh; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hp { font-size: 1.6vh; letter-spacing: 0; white-space: nowrap; }
+  .sc { font-size: 3.8vh; font-weight: 900; padding-left: .4vh; font-variant-numeric: tabular-nums; flex: none; }
+  #timer { font-size: 6vh; font-weight: 900; min-width: 9vh; flex: none; text-align: center; font-variant-numeric: tabular-nums; text-shadow: 0 0 2vh rgba(0,0,0,.8); }
   #timer.low { color: #ff4d6d; animation: b .5s infinite; }
 
   #lobby { position: fixed; left: 50%; top: 52%; transform: translate(-50%, -50%); width: 34vh; text-align: center; background: rgba(8,12,28,.88); border: .3vh solid rgba(255,255,255,.18); border-radius: 2.4vh; padding: 2.2vh; }
@@ -34,6 +34,13 @@
   #banner { position: fixed; left: 0; right: 0; top: 30vh; text-align: center; display: none; pointer-events: none; text-shadow: 0 0 4vh rgba(0,0,0,.9); }
   #banner .big { font-size: 9vh; font-weight: 900; }
   #banner .sub { font-size: 3.2vh; opacity: .9; margin-top: 1vh; }
+  #awards { display: flex; justify-content: center; gap: 1.4vh; margin-top: 2vh; flex-wrap: wrap; }
+  .aw { display: flex; flex-direction: column; align-items: center; gap: .3vh; min-width: 15vh; padding: 1.2vh 1.6vh; border-radius: 1.6vh; background: rgba(8,12,28,.8); border: .25vh solid rgba(255,255,255,.18); font-size: 2.2vh; }
+  .aw .e { font-size: 4.4vh; }
+  .aw .t { opacity: .8; font-size: 1.8vh; letter-spacing: .1vh; text-transform: uppercase; }
+  .aw .n { font-weight: 800; font-size: 2.6vh; }
+  #sess { font-size: 2.6vh; opacity: .95; margin-top: 1.6vh; }
+  #toast { position: fixed; left: 0; right: 0; top: 11vh; text-align: center; font-size: 4vh; font-weight: 900; pointer-events: none; opacity: 0; transition: opacity .25s; text-shadow: 0 0 2vh rgba(0,0,0,.95); }
   #keys { position: fixed; bottom: .6vh; left: 0; right: 0; text-align: center; font-size: 1.6vh; opacity: .45; }
   #off { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; font-size: 5vh; }
   @keyframes b { 50% { opacity: .35; } }
@@ -51,7 +58,8 @@
 </div>
 <div id="minijoin"><img src="/qr.svg" alt="QR"><span>Scan untuk gabung</span></div>
 <div id="count"></div>
-<div id="banner"><div class="big" id="bt"></div><div class="sub" id="bs"></div></div>
+<div id="banner"><div class="big" id="bt"></div><div class="sub" id="bs"></div><div id="awards"></div><div id="sess"></div></div>
+<div id="toast"></div>
 <div id="keys">[SPASI] mulai · [B] tambah bot · [C] hapus bot · [R] ke lobi · [F] layar penuh</div>
 <div id="off">Menghubungkan ke server…</div>
 
@@ -111,9 +119,22 @@ function onEvent(ev) {
   if (ev.k === "bump") { burst(ev.x, ev.y, "#fff", 8, 160 + ev.p * 0.3); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#fff", r: 20 }); shake = Math.max(shake, Math.min(12, ev.p / 70)); }
   else if (ev.k === "jump") burst(ev.x, ev.y, "rgba(255,255,255,.8)", 5, 110);
   else if (ev.k === "grab") { burst(ev.x, ev.y, ev.p > 1 ? "#ffd60a" : "#ff6b6b", 22, 300, 120); pops.push({ x: ev.x, y: ev.y - 30, t: 0, text: "+" + ev.p, c: ev.p > 1 ? "#ffd60a" : "#fff" }); rings.push({ x: ev.x, y: ev.y, t: 0, c: col, r: 30 }); }
-  else if (ev.k === "die") { burst(ev.x, ev.y, col, 30, 380, 100); burst(ev.x, ev.y, ev.p ? "#ff9f1c" : "#ff4d6d", 14, 300); shake = Math.max(shake, 14); pops.push({ x: ev.x, y: ev.y - 40, t: 0, text: "-❤", c: "#ff4d6d" }); }
+  else if (ev.k === "die") { burst(ev.x, ev.y, col, 30, 380, 100); burst(ev.x, ev.y, "#ff9f1c", 14, 300); shake = Math.max(shake, 14); pops.push({ x: ev.x, y: ev.y - 40, t: 0, text: ev.p ? "-❤ -✉" : "-❤", c: "#ff4d6d" }); }
+  else if (ev.k === "trap") {
+    const atk = known[ev.ids[0]], vic = known[ev.ids[1]];
+    if (atk && vic) toast(`🪤 ${atk.n} menjebak ${vic.n}! +${ev.p}`, atk.c);
+    pops.push({ x: ev.x, y: ev.y - 90, t: 0, text: "🪤 +" + ev.p, c: atk ? atk.c : "#fff" });
+  }
   else if (ev.k === "boom") { burst(ev.x, ev.y, "#ff9f1c", 40, 520); burst(ev.x, ev.y, "#ffd60a", 25, 380); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#ff9f1c", r: 60, big: true }); shake = Math.max(shake, 20); }
   else if (ev.k === "match") for (let i = 0; i < 6; i++) setTimeout(() => burst(Math.random() * 1600, 200 + Math.random() * 300, ["#ffd60a", "#ff4d6d", "#4cc9f0", "#80ed99"][i % 4], 40, 420, 150), i * 220);
+}
+
+let toastTimer = 0;
+function toast(text, color) {
+  const t = $("toast");
+  t.textContent = text; t.style.color = color; t.style.opacity = 1;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.style.opacity = 0; }, 2600);
 }
 
 // ---- DOM ----
@@ -128,7 +149,7 @@ function ui() {
   const cards = S.pl.map((p) => {
     const hearts = p.lv > 0 ? "❤".repeat(p.lv) + "🖤".repeat(LIVES - p.lv) : "💀";
     const dim = p.st === "out" || !p.cn;
-    return `<div class="card${dim ? " dim" : ""}${p.pw > 0 ? " pw" : ""}"><span class="dot" style="background:${p.c}"></span><span class="meta"><span class="nm">${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}</span></span><span class="sc">${p.sc}</span></div>`;
+    return `<div class="card${dim ? " dim" : ""}${p.pw > 0 ? " pw" : ""}"><span class="dot" style="background:${p.c}"></span><span class="meta"><span class="nm">${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span></div>`;
   });
   const mid = cards.length >> 1;
   const timer = lobby ? "" : S.ph === "countdown" ? "" : `<div id="timer" class="${S.tl <= 10 && S.ph === "playing" ? "low" : ""}">${Math.ceil(S.tl)}</div>`;
@@ -146,6 +167,12 @@ function ui() {
     $("bt").textContent = w.length ? `🏆 ${w.map((p) => p.n).join(" & ")} JUARA!` : "Tidak ada pemenang";
     $("bt").style.color = w.length === 1 ? w[0].c : "#ffd60a";
     $("bs").textContent = `Game baru dalam ${Math.ceil(S.pt)} dtk — SPASI / MULAI untuk main lagi`;
+    $("awards").innerHTML = S.aw.map((a) => {
+      const p = known[a.i];
+      return p ? `<div class="aw"><span class="e">${a.e}</span><span class="t">${a.t}</span><span class="n" style="color:${p.c}">${esc(p.n)}</span><span>${a.v}×</span></div>` : "";
+    }).join("");
+    const board = S.pl.filter((p) => p.wn > 0).sort((x, y) => y.wn - x.wn);
+    $("sess").textContent = board.length ? "🏆 Juara malam ini: " + board.map((p) => `${p.n} ${p.wn}`).join(" · ") : "";
   } else b.style.display = "none";
 }
 

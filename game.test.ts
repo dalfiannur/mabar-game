@@ -129,3 +129,75 @@ test("waktu habis: pemilik skor tertinggi menang", () => {
   expect(g.phase).toBe("matchEnd");
   expect(g.winners).toEqual([a.id]);
 });
+
+test("tabrakan keras lalu korban kena bom: penabrak dapat poin kredit", () => {
+  const { g, a, b } = setup();
+  a.x = 700;
+  b.x = 700 + CFG.PR * 2 + 2;
+  a.y = b.y = CFG.FLOOR - CFG.PR;
+  a.vx = 600;
+  a.inv = 5; // kebal supaya ledakan di dekatnya hanya mengenai b
+  run(g, 0.1);
+  expect(b.lastHitBy).toBe(a.id);
+  explodeAt(g, b.x);
+  expect(b.lives).toBe(CFG.LIVES - 1);
+  expect(a.score).toBe(CFG.TRAP_CREDIT);
+  expect(a.stats.traps).toBe(1);
+});
+
+test("kredit kedaluwarsa: bom setelah CREDIT_T tidak memberi poin", () => {
+  const { g, a, b } = setup();
+  b.lastHitBy = a.id;
+  b.lastHitT = CFG.CREDIT_T;
+  b.x = 1200;
+  a.x = 200;
+  a.y = b.y = CFG.FLOOR - CFG.PR;
+  run(g, CFG.CREDIT_T + 0.2);
+  explodeAt(g, 1200);
+  expect(b.lives).toBe(CFG.LIVES - 1);
+  expect(a.score).toBe(0);
+});
+
+test("kehilangan nyawa menjatuhkan 1 poin sebagai amplop yang bisa direbut", () => {
+  const { g, a, b } = setup();
+  a.score = 2;
+  a.x = 400;
+  a.y = CFG.FLOOR - CFG.PR;
+  b.x = 1500;
+  explodeAt(g, 400);
+  expect(a.score).toBe(1);
+  expect(g.items.filter((i) => i.k === "env")).toHaveLength(1);
+  // skor 0 tidak menjatuhkan apa-apa dan tidak negatif
+  g.items = [];
+  b.score = 0;
+  b.x = 1200;
+  b.y = CFG.FLOOR - CFG.PR;
+  explodeAt(g, 1200);
+  expect(b.score).toBe(0);
+  expect(g.items.filter((i) => i.k === "env")).toHaveLength(0);
+});
+
+test("kemenangan sesi bertahan antar match dan setelah keluar-masuk dengan token sama", () => {
+  const { g, a } = setup();
+  a.score = 5;
+  g.timeLeft = 0.01;
+  run(g, 0.05);
+  expect(a.wins).toBe(1);
+  g.disconnect(a.id); // di matchEnd pemain dihapus
+  const back = g.join("token-aaaaaaaa", "A")!;
+  expect(back.wins).toBe(1);
+});
+
+test("penghargaan: satu pemenang per kategori, seri tidak dapat", () => {
+  const { g, a, b } = setup();
+  a.stats.traps = 2;
+  b.stats.traps = 1;
+  a.stats.golds = 1;
+  b.stats.golds = 1; // seri -> tidak ada penghargaan
+  g.timeLeft = 0.01;
+  run(g, 0.05);
+  const titles = g.awards.map((w) => w.t);
+  expect(titles).toContain("Raja Jebakan");
+  expect(g.awards.find((w) => w.t === "Raja Jebakan")!.i).toBe(a.id);
+  expect(titles).not.toContain("Kolektor Emas");
+});

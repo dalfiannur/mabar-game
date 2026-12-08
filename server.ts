@@ -1,7 +1,7 @@
 import { networkInterfaces } from "node:os";
 import { join, normalize } from "node:path";
 import qrcode from "qrcode-generator";
-import { Game, type GameEvent } from "./game";
+import { CFG, Game, type GameEvent } from "./game";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const PUBLIC = join(import.meta.dir, "public");
@@ -43,6 +43,7 @@ function qrSvg(text: string): string {
 
 // ---- game ----
 
+CFG.MATCH_T = Number(process.env.MATCH_SECONDS ?? CFG.MATCH_T); // durasi match, mis. MATCH_SECONDS=20 untuk uji cepat
 const game = new Game();
 const sockets = new Map<string, Bun.ServerWebSocket<WsData>>(); // id pemain -> socket
 let pendingEvents: GameEvent[] = [];

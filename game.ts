@@ -34,6 +34,8 @@ export const CFG = {
   GOLD_POWER_T: 6,
   POWER_MASS: 2.2, // massa efektif saat berkekuatan: sulit didorong, mendorong lebih jauh
   POWER_VN: 320, // dorongan minimum saat menabrak lawan
+  TRAP_CREDIT: 1, // poin bagi yang menabrak korban sesaat sebelum kena bom
+  CREDIT_T: 3, // detik tabrakan masih dihitung sebagai "dorongan"
   MIN_PLAYERS: 2,
   ENV_R: 26,
   ENV_V: 300,
@@ -80,7 +82,36 @@ export interface Player {
   score: number;
   lives: number;
   power: number; // sisa detik kekuatan dorong
+  wins: number; // kemenangan match selama sesi (bertahan lewat token)
+  lastHitBy: string | null; // id penabrak terakhir
+  lastHitT: number; // sisa detik kredit dorongan
+  stats: Stats;
 }
+
+export interface Stats {
+  traps: number; // lawan yang berhasil dijebak bom
+  bumps: number; // tabrakan keras
+  golds: number; // amplop emas
+  jumps: number;
+  deaths: number;
+}
+
+export interface Award {
+  e: string; // emoji
+  t: string; // judul
+  i: string; // id pemenang
+  v: number;
+}
+
+const newStats = (): Stats => ({ traps: 0, bumps: 0, golds: 0, jumps: 0, deaths: 0 });
+
+const AWARD_DEFS: { key: keyof Stats; e: string; t: string }[] = [
+  { key: "traps", e: "🪤", t: "Raja Jebakan" },
+  { key: "bumps", e: "💥", t: "Raja Tabrakan" },
+  { key: "golds", e: "🏅", t: "Kolektor Emas" },
+  { key: "jumps", e: "🦘", t: "Si Pelompat" },
+  { key: "deaths", e: "💀", t: "Paling Sial" },
+];
 
 export interface Item {
   id: number;
@@ -93,7 +124,7 @@ export interface Item {
 }
 
 export interface GameEvent {
-  k: "bump" | "jump" | "grab" | "die" | "boom" | "match";
+  k: "bump" | "jump" | "grab" | "die" | "boom" | "match" | "trap";
   x: number;
   y: number;
   p: number; // bump: kecepatan; grab: nilai
@@ -118,6 +149,8 @@ export class Game {
   private itemSeq = 0;
   envT = 0; // hitung mundur spawn amplop (publik agar tes bisa menahan spawn acak)
   bombT = 0;
+  awards: Award[] = [];
+  private winsByToken = new Map<string, number>();
 
   connectedCount() {
     let n = 0;
@@ -183,6 +216,10 @@ export class Game {
       score: 0,
       lives: CFG.LIVES,
       power: 0,
+      wins: this.winsByToken.get(token) ?? 0,
+      lastHitBy: null,
+      lastHitT: 0,
+      stats: newStats(),
     };
     this.players.set(p.id, p);
     this.place(p, rand(120, CFG.W - 120));
@@ -231,10 +268,14 @@ export class Game {
     list.forEach((p, i) => {
       p.score = 0;
       p.lives = CFG.LIVES;
+      p.stats = newStats();
+      p.lastHitBy = null;
+      p.lastHitT = 0;
       this.place(p, (CFG.W * (i + 1)) / (list.length + 1));
     });
     this.items = [];
     this.winners = [];
+    this.awards = [];
     this.elapsed = 0;
     this.timeLeft = CFG.MATCH_T;
     this.envT = 1;
@@ -249,11 +290,15 @@ export class Game {
     this.phase = "lobby";
     this.items = [];
     this.winners = [];
+    this.awards = [];
     this.elapsed = 0;
     this.timeLeft = CFG.MATCH_T;
     for (const p of this.players.values()) {
       p.score = 0;
       p.lives = CFG.LIVES;
+      p.stats = newStats();
+      p.lastHitBy = null;
+      p.lastHitT = 0;
       this.place(p, rand(120, CFG.W - 120));
     }
   }
@@ -274,6 +319,13 @@ export class Game {
     let max = 0;
     for (const p of this.players.values()) max = Math.max(max, p.score);
     this.winners = max > 0 ? [...this.players.values()].filter((p) => p.score === max).map((p) => p.id) : [];
+    for (const id of this.winners) {
+      const w = this.players.get(id);
+      if (!w) continue;
+      w.wins++;
+      this.winsByToken.set(w.token, w.wins);
+    }
+    this.awards = this.computeAwards();
     this.items = [];
     this.phase = "matchEnd";
     this.phaseT = CFG.MATCH_END;
@@ -284,13 +336,59 @@ export class Game {
     this.events.push({ k: "match", x: CFG.W / 2, y: CFG.H / 2, p: 0, ids: this.winners });
   }
 
+  /** Satu penghargaan per kategori; seri atau nilai 0 = tidak ada. */
+  private computeAwards(): Award[] {
+    const out: Award[] = [];
+    for (const def of AWARD_DEFS) {
+      let best: Player | null = null;
+      let bv = 0;
+      let tie = false;
+      for (const p of this.players.values()) {
+        const v = p.stats[def.key];
+        if (v > bv) {
+          best = p;
+          bv = v;
+          tie = false;
+        } else if (v === bv && v > 0) tie = true;
+      }
+      if (best && !tie) out.push({ e: def.e, t: def.t, i: best.id, v: bv });
+    }
+    return out;
+  }
+
   private kill(p: Player) {
     if (p.state !== "alive" || p.inv > 0) return;
     p.lives--;
     p.power = 0;
+    p.stats.deaths++;
     p.state = p.lives > 0 ? "dead" : "out";
     p.respawnT = CFG.RESPAWN;
-    this.events.push({ k: "die", x: p.x, y: p.y, p: 0, ids: [p.id] });
+
+    // kredit bagi yang baru saja menabrak korban
+    const attacker = p.lastHitT > 0 && p.lastHitBy ? this.players.get(p.lastHitBy) : undefined;
+    p.lastHitBy = null;
+    p.lastHitT = 0;
+    if (attacker && attacker !== p) {
+      attacker.score += CFG.TRAP_CREDIT;
+      attacker.stats.traps++;
+      this.events.push({ k: "trap", x: p.x, y: p.y, p: CFG.TRAP_CREDIT, ids: [attacker.id, p.id] });
+    }
+
+    // korban menjatuhkan 1 poin sebagai amplop yang bisa direbut siapa saja
+    const dropped = p.score > 0;
+    if (dropped) {
+      p.score--;
+      this.items.push({
+        id: ++this.itemSeq,
+        k: "env",
+        x: Math.max(60, Math.min(CFG.W - 60, p.x)),
+        y: Math.max(40, p.y - 60),
+        vy: CFG.ENV_V,
+        landed: false,
+        t: CFG.ENV_LIFE,
+      });
+    }
+    this.events.push({ k: "die", x: p.x, y: p.y, p: dropped ? 1 : 0, ids: [p.id] });
   }
 
   private respawn(p: Player) {
@@ -342,6 +440,7 @@ export class Game {
       }
       p.inv = Math.max(0, p.inv - dt);
       p.power = Math.max(0, p.power - dt);
+      p.lastHitT = Math.max(0, p.lastHitT - dt);
       p.pb = p.y + CFG.PR;
       p.vx += p.ix * (p.grounded ? CFG.GROUND_ACCEL : CFG.AIR_ACCEL) * dt;
       const drag = p.grounded ? (Math.abs(p.ix) < 0.05 ? CFG.STOP_DRAG : CFG.GROUND_DRAG) : CFG.AIR_DRAG;
@@ -353,6 +452,7 @@ export class Game {
         p.jumps--;
         p.jumpBuf = 0;
         this.events.push({ k: "jump", x: p.x, y: p.y + CFG.PR, p: 0, ids: [p.id] });
+        p.stats.jumps++;
       }
       p.vy += CFG.G * dt;
       p.vx = Math.max(-CFG.MAX_V, Math.min(CFG.MAX_V, p.vx));
@@ -400,7 +500,15 @@ export class Game {
         a.vy -= (j2 / ma) * dy;
         b.vx += (j2 / mb) * dx;
         b.vy += (j2 / mb) * dy;
+        if (vn > 100) {
+          // tabrakan keras: catat penabrak terakhir untuk kredit jebakan
+          a.lastHitBy = b.id;
+          b.lastHitBy = a.id;
+          a.lastHitT = b.lastHitT = CFG.CREDIT_T;
+        }
         if (vn > 150) {
+          a.stats.bumps++;
+          b.stats.bumps++;
           this.events.push({ k: "bump", x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, p: Math.round(vn), ids: [a.id, b.id] });
         }
       }
@@ -508,6 +616,7 @@ export class Game {
         if (best) {
           const value = it.k === "gold" ? 3 : 1;
           best.score += value;
+          if (it.k === "gold") best.stats.golds++;
           best.power = it.k === "gold" ? CFG.GOLD_POWER_T : CFG.POWER_T;
           this.items.splice(this.items.indexOf(it), 1);
           this.events.push({ k: "grab", x: it.x, y: it.y, p: value, ids: [best.id] });
@@ -598,6 +707,7 @@ export class Game {
       pt: r1(Math.max(0, this.phaseT)),
       tl: r1(Math.max(0, this.timeLeft)),
       mw: this.winners,
+      aw: this.awards,
       host: this.hostId(),
       can: this.canStart(),
       it: this.items.map((i) => ({
@@ -625,6 +735,7 @@ export class Game {
         sc: p.score,
         b: p.bot,
         cn: p.connected,
+        wn: p.wins,
       })),
     };
   }
@@ -649,6 +760,7 @@ export class Game {
       can: this.canStart(),
       mw: this.winners.includes(id),
       tie: this.winners.length > 1,
+      wn: p.wins,
     };
   }
 }
