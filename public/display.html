@@ -75,7 +75,7 @@ let shake = 0;
 const known = {}; // id -> data pemain terakhir (warna, nama)
 
 function connect() {
-  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws.onopen = () => { ws.send(JSON.stringify({ t: "display" })); $("off").style.display = "none"; };
   ws.onclose = () => { $("off").style.display = "flex"; setTimeout(connect, 1000); };
   ws.onmessage = (e) => {

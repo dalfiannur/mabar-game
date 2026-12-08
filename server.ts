@@ -18,7 +18,15 @@ function lanIps(): string[] {
 }
 
 const ips = lanIps();
-const JOIN_URL = process.env.PUBLIC_URL ?? `http://${ips[0] ?? "localhost"}:${PORT}/play`;
+const LAN_JOIN_URL = process.env.PUBLIC_URL ?? `http://${ips[0] ?? "localhost"}:${PORT}/play`;
+
+/** URL join untuk QR. Dibuka lewat localhost -> alamat LAN; lewat domain/tunnel/proxy -> domain itu sendiri. */
+function joinUrlFor(req: Request, url: URL): string {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL;
+  if (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return LAN_JOIN_URL;
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? url.protocol.slice(0, -1);
+  return `${proto}://${url.host}/play`;
+}
 
 function qrSvg(text: string): string {
   const qr = qrcode(0, "M");
@@ -54,9 +62,9 @@ const server = Bun.serve<WsData>({
     if (url.pathname === "/ws") {
       return srv.upgrade(req, { data: { role: "none", pid: null } }) ? undefined : new Response("upgrade gagal", { status: 400 });
     }
-    if (url.pathname === "/api/info") return Response.json({ joinUrl: JOIN_URL });
+    if (url.pathname === "/api/info") return Response.json({ joinUrl: joinUrlFor(req, url) });
     if (url.pathname === "/qr.svg") {
-      return new Response(qrSvg(JOIN_URL), { headers: { "content-type": "image/svg+xml" } });
+      return new Response(qrSvg(joinUrlFor(req, url)), { headers: { "content-type": "image/svg+xml" } });
     }
     let path = url.pathname === "/" ? "/display.html" : url.pathname === "/play" ? "/play.html" : url.pathname;
     path = normalize(join(PUBLIC, path));
@@ -171,6 +179,6 @@ setInterval(() => {
 }, 8);
 
 console.log(`\n  Layar besar  : http://localhost:${PORT}/`);
-console.log(`  HP (scan QR) : ${JOIN_URL}`);
+console.log(`  HP (scan QR) : ${LAN_JOIN_URL}`);
 if (ips.length > 1) console.log(`  (IP lain     : ${ips.slice(1).join(", ")} — set PUBLIC_URL jika QR salah)`);
 console.log();
