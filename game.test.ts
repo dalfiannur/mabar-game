@@ -33,53 +33,52 @@ function explodeAt(g: Game, x: number) {
   run(g, 0.05);
 }
 
-test("terkena bom mengurangi nyawa lalu respawn kebal sementara", () => {
-  const { g, a } = setup();
+test("kena petasan: mengecil, terpental, kebal sebentar; ledakan beruntun dalam masa kebal tidak mengecilkan lagi", () => {
+  const { g, a, b } = setup();
+  b.x = 1500;
   a.x = 400;
   a.y = CFG.FLOOR - CFG.PR;
-  explodeAt(g, 400);
-  expect(a.lives).toBe(CFG.LIVES - 1);
-  expect(a.state).toBe("dead");
-  run(g, CFG.RESPAWN + 0.1);
-  expect(a.state).toBe("alive");
+  a.vx = 0;
+  g.items.push({ id: 200, k: "bomb", x: 370, y: CFG.FLOOR - CFG.BOMB_R, vy: 0, landed: true, t: 0.01 });
+  run(g, 0.05);
+  expect(a.stats.hits).toBe(1);
+  expect(a.size).toBeCloseTo(1 - CFG.SIZE_BOMB, 5);
+  expect(a.vx).toBeGreaterThan(100); // terpental menjauhi ledakan
   expect(a.inv).toBeGreaterThan(0);
+  explodeAt(g, a.x); // masih kebal
+  expect(a.size).toBeCloseTo(1 - CFG.SIZE_BOMB, 5);
+  expect(a.stats.hits).toBe(1);
+  run(g, CFG.HIT_INV + 0.1);
+  explodeAt(g, a.x); // kebal habis -> kena lagi
+  expect(a.stats.hits).toBe(2);
 });
 
-test("pemain kebal tidak kehilangan nyawa oleh bom", () => {
+test("pemain kebal tidak mengecil tetapi tetap terpental oleh petasan", () => {
   const { g, a } = setup();
   a.x = 400;
   a.y = CFG.FLOOR - CFG.PR;
   a.inv = 1;
-  explodeAt(g, 400);
-  expect(a.lives).toBe(CFG.LIVES);
-  expect(a.state).toBe("alive");
+  g.items.push({ id: 201, k: "bomb", x: 370, y: CFG.FLOOR - CFG.BOMB_R, vy: 0, landed: true, t: 0.01 });
+  run(g, 0.05);
+  expect(a.size).toBe(1);
+  expect(a.vx).toBeGreaterThan(100);
 });
 
-test("nyawa habis -> match selesai bila semua pemain habis nyawa", () => {
+test("tanpa nyawa: berkali-kali kena petasan tidak menyingkirkan pemain, ukuran berhenti di SIZE_MIN", () => {
   const { g, a, b } = setup();
-  a.lives = 1;
-  b.lives = 1;
-  a.x = 620;
-  b.x = 780;
-  a.y = b.y = CFG.FLOOR - CFG.PR;
-  explodeAt(g, 700);
-  expect(a.lives).toBe(0);
-  expect(b.lives).toBe(0);
-  expect(g.phase).toBe("matchEnd");
-});
-
-test("pemain tanpa nyawa tetap out saat yang lain masih bermain", () => {
-  const { g, a, b } = setup();
-  a.lives = 1;
+  b.x = 1500;
   a.x = 400;
   a.y = CFG.FLOOR - CFG.PR;
-  b.x = 1500; // jauh dari bom
-  b.y = CFG.FLOOR - CFG.PR;
-  explodeAt(g, 400);
-  expect(a.state).toBe("out");
-  run(g, CFG.RESPAWN + 1);
-  expect(a.state).toBe("out");
-  expect(g.phase).toBe("playing");
+  for (let i = 0; i < 6; i++) {
+    run(g, CFG.HIT_INV + 0.1);
+    a.x = 400;
+    a.y = CFG.FLOOR - a.r; // ledakan sebelumnya melontarkan pemain; kembalikan ke lantai
+    a.vx = a.vy = 0;
+    explodeAt(g, 400);
+  }
+  expect(a.stats.hits).toBe(6);
+  expect(a.size).toBe(CFG.SIZE_MIN);
+  expect(g.phase).toBe("playing"); // match terus berjalan
 });
 
 test("angpao menambah skor dan membesarkan karakter secara menetap; emas lebih besar; ada batas atas", () => {
@@ -152,9 +151,8 @@ test("kena petasan mengecilkan karakter (dibatasi SIZE_MIN); pemain kebal tidak 
   a.y = CFG.FLOOR - CFG.PR;
   explodeAt(g, 400);
   expect(a.size).toBeCloseTo(1 - CFG.SIZE_BOMB, 5);
-  run(g, CFG.RESPAWN + 0.2); // respawn membawa ukuran kecil
-  expect(a.state).toBe("alive");
-  expect(a.r).toBeCloseTo(CFG.PR * a.size, 1);
+  run(g, 0.5); // ukuran kecil dipertahankan (tidak kembali sendiri)
+  expect(a.r).toBeCloseTo(CFG.PR * a.size, 0);
   a.size = CFG.SIZE_MIN + 0.05;
   a.inv = 0;
   a.x = 400;
@@ -170,30 +168,30 @@ test("kena petasan mengecilkan karakter (dibatasi SIZE_MIN); pemain kebal tidak 
   expect(c.size).toBe(1);
 });
 
-test("badan besar lebih mudah terkena petasan (radius mematikan bertambah)", () => {
+test("badan besar lebih mudah terkena petasan (radius kena bertambah)", () => {
   const hitAt = (size: number) => {
     const { g, a, b } = setup();
     b.x = 1500;
     a.size = size;
     a.r = CFG.PR * size;
-    a.x = 400 + CFG.BOMB_KILL + 20; // sedikit di luar radius mematikan normal
+    a.x = 400 + CFG.BOMB_HIT + 20; // sedikit di luar radius kena normal
     a.y = CFG.FLOOR - a.r;
     explodeAt(g, 400);
-    return a.lives;
+    return a.stats.hits;
   };
-  expect(hitAt(1)).toBe(CFG.LIVES);
-  expect(hitAt(1.8)).toBe(CFG.LIVES - 1);
+  expect(hitAt(1)).toBe(0);
+  expect(hitAt(1.8)).toBe(1);
 });
 
-test("bom meledak: membunuh yang dekat, mendorong yang agak jauh", () => {
+test("petasan meledak: mengenai yang dekat, hanya mendorong yang agak jauh", () => {
   const { g, a, b } = setup();
   a.x = 400;
-  b.x = 400 + (CFG.BOMB_KILL + 60);
+  b.x = 400 + (CFG.BOMB_HIT + 60);
   a.y = b.y = CFG.FLOOR - CFG.PR;
   g.items.push({ id: 9, k: "bomb", x: 400, y: CFG.FLOOR - CFG.BOMB_R, vy: 0, landed: true, t: 0.01 });
   run(g, 0.05);
-  expect(a.lives).toBe(CFG.LIVES - 1);
-  expect(b.lives).toBe(CFG.LIVES);
+  expect(a.stats.hits).toBe(1);
+  expect(b.stats.hits).toBe(0);
   expect(b.vx).toBeGreaterThan(50);
 });
 
@@ -216,7 +214,7 @@ test("tabrakan keras lalu korban kena bom: penabrak dapat poin kredit", () => {
   run(g, 0.1);
   expect(b.lastHitBy).toBe(a.id);
   explodeAt(g, b.x);
-  expect(b.lives).toBe(CFG.LIVES - 1);
+  expect(b.stats.hits).toBe(1);
   expect(a.score).toBe(CFG.TRAP_CREDIT);
   expect(a.stats.traps).toBe(1);
 });
@@ -230,11 +228,11 @@ test("kredit kedaluwarsa: bom setelah CREDIT_T tidak memberi poin", () => {
   a.y = b.y = CFG.FLOOR - CFG.PR;
   run(g, CFG.CREDIT_T + 0.2);
   explodeAt(g, 1200);
-  expect(b.lives).toBe(CFG.LIVES - 1);
+  expect(b.stats.hits).toBe(1);
   expect(a.score).toBe(0);
 });
 
-test("kehilangan nyawa menjatuhkan 1 poin sebagai amplop yang bisa direbut", () => {
+test("kena petasan menjatuhkan 1 poin sebagai amplop yang bisa direbut", () => {
   const { g, a, b } = setup();
   a.score = 2;
   a.x = 400;
@@ -251,6 +249,28 @@ test("kehilangan nyawa menjatuhkan 1 poin sebagai amplop yang bisa direbut", () 
   explodeAt(g, 1200);
   expect(b.score).toBe(0);
   expect(g.items.filter((i) => i.k === "env")).toHaveLength(0);
+});
+
+test("angpao yang dijatuhkan korban tidak langsung diambil korban sendiri, tapi bisa diambil lawan", () => {
+  const { g, a, b } = setup();
+  a.score = 2;
+  a.x = 400;
+  a.y = CFG.FLOOR - CFG.PR;
+  b.x = 1500;
+  explodeAt(g, 400);
+  a.x = 400; // korban berdiri tepat di bawah angpao yang jatuh
+  a.vx = 0;
+  a.y = CFG.FLOOR - a.r;
+  const env = g.items.find((i) => i.k === "env")!;
+  env.x = a.x;
+  env.y = a.y;
+  run(g, 0.3);
+  expect(a.score).toBe(1);
+  expect(g.items.some((i) => i.k === "env")).toBe(true);
+  b.x = env.x;
+  b.y = env.y;
+  run(g, 0.1);
+  expect(b.score).toBe(1); // lawan boleh mengambil
 });
 
 test("kemenangan sesi bertahan antar match dan setelah keluar-masuk dengan token sama", () => {
@@ -579,30 +599,6 @@ test("petasan condong jatuh di dekat pemimpin skor", () => {
   }
   // tanpa bias hanya ~24%; dengan bias ~62%
   expect(near / N).toBeGreaterThan(0.5);
-});
-
-test("pemain tersingkir jadi hantu: geser kursor lalu jatuhkan petasan dengan jeda", () => {
-  const { g, a, b } = setup();
-  b.x = 1500;
-  a.lives = 1;
-  a.x = 400;
-  a.y = CFG.FLOOR - CFG.PR;
-  explodeAt(g, 400);
-  expect(a.state).toBe("out");
-  g.jump(a.id); // masih dalam jeda awal
-  expect(g.items.some((it) => it.owner === a.id)).toBe(false);
-  run(g, CFG.GHOST_FIRST + 0.1);
-  const x0 = a.ghostX;
-  g.setInput(a.id, 1, 0);
-  run(g, 0.5);
-  expect(a.ghostX).toBeGreaterThan(x0 + 100);
-  g.jump(a.id);
-  const dropped = g.items.filter((it) => it.owner === a.id);
-  expect(dropped).toHaveLength(1);
-  expect(dropped[0].x).toBeCloseTo(a.ghostX, 0);
-  g.jump(a.id); // jeda GHOST_CD
-  expect(g.items.filter((it) => it.owner === a.id)).toHaveLength(1);
-  expect(a.ghostCd).toBeGreaterThan(CFG.GHOST_CD - 0.5);
 });
 
 test("host bisa mengeluarkan pemain manusia hanya saat lobi/akhir match; bot tidak", () => {

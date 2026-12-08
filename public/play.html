@@ -18,12 +18,10 @@
   #err { color: #ff6b81; min-height: 1.2em; }
 
   #pad { position: fixed; inset: 0; --c: #4cc9f0; background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 18%, #4a0f1c), #12040a 72%); }
-  #pad.dead { filter: grayscale(.8) brightness(.6); }
   #pad.big { box-shadow: inset 0 0 60px 10px #ffd60a; }
   #top { position: absolute; top: max(6px, env(safe-area-inset-top)); left: 0; right: 0; text-align: center; pointer-events: none; padding: 0 12px; }
   #info { display: flex; align-items: center; justify-content: center; gap: 14px; }
   #chip { display: inline-block; padding: 4px 14px; border-radius: 999px; background: var(--c); color: #06121f; font-weight: 800; font-size: 16px; }
-  #lives { font-size: 20px; letter-spacing: 2px; }
   #score { font-size: 18px; opacity: .85; }
   #status { margin-top: 4px; font-size: 16px; opacity: .9; min-height: 1.3em; }
   #powbar { margin: 6px auto 0; width: 40%; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; visibility: hidden; }
@@ -91,7 +89,7 @@
 
 <div id="pad" hidden>
   <button id="change">🔁 Ganti shio</button>
-  <div id="top"><div id="info"><span id="chip"></span><span id="lives"></span><span id="score"></span></div><div id="status"></div><div id="powbar"><i></i></div></div>
+  <div id="top"><div id="info"><span id="chip"></span><span id="score"></span></div><div id="status"></div><div id="powbar"><i></i></div></div>
   <div class="zone" id="zl"><div id="base"></div><div id="knob"></div><div class="hint">GESER</div></div>
   <div class="zone" id="zr"><div id="jump">LONCAT</div></div>
   <div id="hostbar"><button id="botdel">− BOT</button><button id="tgt">🎯 10</button><button id="ppl">👥</button><button id="start">MULAI GAME</button><button id="lobi">🏠 Lobi</button><button id="botadd">+ BOT</button></div>
@@ -103,7 +101,6 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const LIVES = 3;
 const token = sessionStorage.getItem("mabar-token") ?? (() => {
   const t = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
   sessionStorage.setItem("mabar-token", t);
@@ -171,28 +168,22 @@ function vib(m) {
   else if (m.k === "jump") navigator.vibrate(10);
   else if (m.k === "grab") navigator.vibrate([30, 30, 60]);
   else if (m.k === "trap") navigator.vibrate([40, 40, 120]);
-  else if (m.k === "die") navigator.vibrate([150, 60, 250]);
+  else if (m.k === "hit") navigator.vibrate([150, 60, 250]);
   else if (m.k === "match") navigator.vibrate([60, 40, 60, 40, 240]);
 }
 
 function render() {
-  const ghost = me.st === "out" && me.ph === "playing";
-  $("pad").classList.toggle("dead", me.st !== "alive" && !ghost);
   $("pad").classList.toggle("big", me.sz >= 1.25);
   let s = "";
   switch (me.ph) {
     case "lobby": s = me.host ? (me.can ? "Kamu host — tekan MULAI saat semua siap" : "Kamu host — tambah BOT atau tunggu pemain lain") : "Menunggu host memulai…"; break;
     case "countdown": s = "Bersiap!"; break;
     case "playing":
-      s = me.st === "out" ? (me.gc > 0 ? `👻 Kamu hantu! Petasan siap ${Math.ceil(me.gc)} dtk` : "👻 Hantu: geser = atur posisi, TAP = jatuhkan petasan!")
-        : me.st === "dead" ? `Kena jebakan! Muncul lagi ${Math.ceil(me.rt)} dtk`
-        : me.sz >= 1.25 ? "⬆ BESAR! Lambat, tapi dorongannya kuat" : me.sz < 0.9 ? "⬇ Kecil: lincah, tapi mudah terpental" : `Kumpulkan ${me.win} angpao lebih dulu, hindari petasan!`;
+      s = me.sz >= 1.25 ? "⬆ BESAR! Lambat, tapi dorongannya kuat" : me.sz < 0.9 ? "⬇ Kecil: lincah, tapi mudah terpental" : `Kumpulkan ${me.win} angpao lebih dulu, hindari petasan!`;
       break;
     case "matchEnd": s = me.mw ? (me.tie ? "🏆 Kamu juara (seri)!" : "🏆 KAMU JUARA!") : `Game selesai — peringkat #${me.rank}`; break;
   }
   $("status").textContent = s;
-  $("jump").textContent = ghost ? (me.gc > 0 ? `${Math.ceil(me.gc)}s` : "🧨 JATUHKAN") : "LONCAT";
-  $("lives").textContent = me.ph === "lobby" ? "" : me.lv > 0 ? "❤".repeat(me.lv) + "🖤".repeat(LIVES - me.lv) : "💀";
   $("score").textContent = me.ph === "lobby" ? `${me.n} pemain` : `🧧 ${me.sc}/${me.win} · #${me.rank} · ⏱ ${me.tl}s · ×${me.sz}`;
   const idle = me.ph === "lobby" || me.ph === "matchEnd";
   $("hostbar").style.display = me.host && idle ? "flex" : "none";

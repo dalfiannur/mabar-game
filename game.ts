@@ -28,10 +28,9 @@ export const CFG = {
   TARGETS: [5, 10, 15], // pilihan target di layar
   COUNTDOWN: 3,
   MATCH_END: 10,
-  RESPAWN: 2.2,
-  INVULN: 1.6,
+  HIT_INV: 1, // kebal sebentar setelah kena petasan (agar tidak kena beruntun)
+  DROP_LOCK: 1.5, // detik: angpao yang dijatuhkan korban tidak bisa diambil korban sendiri
   MAX_PLAYERS: 8,
-  LIVES: 3,
   SIZE_MIN: 0.7, // skala terkecil (kena petasan -> mengecil)
   SIZE_MAX: 2, // skala terbesar (ambil angpao -> membesar)
   SIZE_GRAB: 0.1, // tambahan skala per angpao biasa
@@ -55,17 +54,13 @@ export const CFG = {
   BOMB_V: 380,
   BOMB_R: 20,
   BOMB_FUSE: 1.2,
-  BOMB_KILL: 130,
+  BOMB_HIT: 130, // radius ledakan yang mengenai (mengecilkan + terpental)
   BOMB_PUSH: 300,
   BOMB_MAX: 3,
   BOT_SKILL: 0.3, // kemampuan bot 0..1 (0 = pemula, 1 = nyaris sempurna)
   LEADER_BOMB_P: 0.5, // peluang petasan jatuh dekat pemimpin skor
   LEADER_LEAD: 2, // selisih skor minimum agar dianggap pemimpin
   LEADER_SPREAD: 220, // sebaran posisi jatuh di sekitar pemimpin (px)
-  GHOST_CD: 6, // jeda antar petasan hantu (detik)
-  GHOST_FIRST: 2, // jeda sebelum hantu boleh menjatuhkan petasan pertama
-  GHOST_SPEED: 520, // kecepatan kursor hantu (px/dtk)
-  GHOST_EXTRA: 1, // petasan tambahan di atas BOMB_MAX yang boleh dijatuhkan hantu
   PLATS: [
     { x1: 200, x2: 520, y: 640 },
     { x1: 1080, x2: 1400, y: 640 },
@@ -74,7 +69,6 @@ export const CFG = {
 };
 
 export type Phase = "lobby" | "countdown" | "playing" | "matchEnd";
-export type PState = "alive" | "dead" | "out";
 export type ItemKind = "env" | "gold" | "bomb";
 
 export interface Player {
@@ -95,19 +89,14 @@ export interface Player {
   jumpBuf: number;
   jumps: number;
   grounded: boolean;
-  state: PState;
-  respawnT: number;
   inv: number;
   score: number;
-  lives: number;
   size: number; // skala ukuran (menetap: angpao membesarkan, petasan mengecilkan)
   r: number; // radius saat ini (membesar setelah ambil angpao)
   wins: number; // kemenangan match selama sesi (bertahan lewat token)
   lastHitBy: string | null; // id penabrak terakhir
   lastHitT: number; // sisa detik kredit dorongan
   stats: Stats;
-  ghostX: number; // posisi kursor saat jadi hantu (tersingkir)
-  ghostCd: number; // jeda sampai boleh menjatuhkan petasan lagi
 }
 
 export interface Stats {
@@ -115,7 +104,7 @@ export interface Stats {
   bumps: number; // tabrakan keras
   golds: number; // amplop emas
   jumps: number;
-  deaths: number;
+  hits: number; // kena petasan
 }
 
 export interface Award {
@@ -125,14 +114,14 @@ export interface Award {
   v: number;
 }
 
-const newStats = (): Stats => ({ traps: 0, bumps: 0, golds: 0, jumps: 0, deaths: 0 });
+const newStats = (): Stats => ({ traps: 0, bumps: 0, golds: 0, jumps: 0, hits: 0 });
 
 const AWARD_DEFS: { key: keyof Stats; e: string; t: string }[] = [
   { key: "traps", e: "🪤", t: "Raja Jebakan" },
   { key: "bumps", e: "💥", t: "Raja Tabrakan" },
   { key: "golds", e: "🏅", t: "Kolektor Emas" },
   { key: "jumps", e: "🦘", t: "Si Pelompat" },
-  { key: "deaths", e: "💀", t: "Paling Sial" },
+  { key: "hits", e: "😵", t: "Paling Sial" },
 ];
 
 export interface Item {
@@ -146,11 +135,12 @@ export interface Item {
   x0?: number; // titik awal jatuh (untuk goyangan)
   ph?: number; // fase goyangan
   sway?: number; // amplitudo goyangan; kosong = jatuh lurus
-  owner?: string; // id hantu yang menjatuhkan petasan ini
+  from?: string; // id korban yang menjatuhkan angpao ini
+  fromT?: number; // sisa detik angpao tak bisa diambil `from`
 }
 
 export interface GameEvent {
-  k: "bump" | "jump" | "grab" | "die" | "boom" | "match" | "trap" | "ghost";
+  k: "bump" | "jump" | "grab" | "hit" | "boom" | "match" | "trap";
   x: number;
   y: number;
   p: number; // bump: kecepatan; grab: nilai
@@ -191,7 +181,7 @@ export class Game {
   elapsed = 0;
   timeLeft = CFG.MATCH_T;
   winners: string[] = [];
-  winBy: "score" | "time" | "wipe" | null = null;
+  winBy: "score" | "time" | null = null;
   winScore: number = CFG.WIN_SCORE; // target aktif (dipilih di layar saat lobi / antar match)
   /** Target match yang sedang/baru berjalan; berbeda dari winScore bila target untuk match berikutnya diubah di layar akhir. */
   matchTarget: number = CFG.WIN_SCORE;
@@ -298,19 +288,14 @@ export class Game {
       jumpBuf: 0,
       jumps: 2,
       grounded: false,
-      state: "alive",
-      respawnT: 0,
       inv: 0,
       score: 0,
-      lives: CFG.LIVES,
       size: 1,
       r: CFG.PR,
       wins: this.winsByToken.get(token) ?? 0,
       lastHitBy: null,
       lastHitT: 0,
       stats: newStats(),
-      ghostX: CFG.W / 2,
-      ghostCd: 0,
     };
     this.players.set(p.id, p);
     this.place(p, rand(120, CFG.W - 120));
@@ -349,18 +334,7 @@ export class Game {
 
   jump(id: string) {
     const p = this.players.get(id);
-    if (!p || p.bot) return;
-    if (p.state === "out") this.ghostDrop(p);
-    else p.jumpBuf = 0.12;
-  }
-
-  /** Pemain yang tersingkir ("hantu") menjatuhkan petasan di posisi kursornya. */
-  private ghostDrop(p: Player): boolean {
-    if (this.phase !== "playing" || p.ghostCd > 0 || this.count("bomb") >= CFG.BOMB_MAX + CFG.GHOST_EXTRA) return false;
-    this.items.push({ id: ++this.itemSeq, k: "bomb", x: p.ghostX, y: -30, vy: CFG.BOMB_V, landed: false, t: CFG.BOMB_FUSE, owner: p.id });
-    p.ghostCd = CFG.GHOST_CD;
-    this.events.push({ k: "ghost", x: p.ghostX, y: 0, p: 0, ids: [p.id] });
-    return true;
+    if (p && !p.bot) p.jumpBuf = 0.12;
   }
 
   /** Host mengeluarkan pemain manusia (hanya saat lobi / akhir match). Return pemain yang dikeluarkan. */
@@ -377,7 +351,6 @@ export class Game {
     const list = [...this.players.values()];
     list.forEach((p, i) => {
       p.score = 0;
-      p.lives = CFG.LIVES;
       p.stats = newStats();
       p.lastHitBy = null;
       p.lastHitT = 0;
@@ -408,7 +381,6 @@ export class Game {
     this.timeLeft = CFG.MATCH_T;
     for (const p of this.players.values()) {
       p.score = 0;
-      p.lives = CFG.LIVES;
       p.stats = newStats();
       p.lastHitBy = null;
       p.lastHitT = 0;
@@ -423,13 +395,12 @@ export class Game {
     p.jumpBuf = 0;
     p.jumps = 2;
     p.grounded = true;
-    p.state = "alive";
     p.inv = 0;
     p.size = 1;
     p.r = CFG.PR;
   }
 
-  private endMatch(reason: "score" | "time" | "wipe") {
+  private endMatch(reason: "score" | "time") {
     this.winBy = reason;
     let max = 0;
     for (const p of this.players.values()) max = Math.max(max, p.score);
@@ -444,10 +415,7 @@ export class Game {
     this.items = [];
     this.phase = "matchEnd";
     this.phaseT = CFG.MATCH_END;
-    for (const p of this.players.values()) {
-      if (p.state !== "alive") this.place(p, rand(120, CFG.W - 120));
-      p.inv = 0;
-    }
+    for (const p of this.players.values()) p.inv = 0;
     this.events.push({ k: "match", x: CFG.W / 2, y: CFG.H / 2, p: 0, ids: this.winners });
   }
 
@@ -471,17 +439,12 @@ export class Game {
     return out;
   }
 
-  private kill(p: Player) {
-    if (p.state !== "alive" || p.inv > 0) return;
-    p.lives--;
+  /** Kena petasan: mengecil, menjatuhkan 1 poin, memberi kredit pada yang baru menabrak (terpental diurus explode). */
+  private hit(p: Player) {
+    if (p.inv > 0) return;
     p.size = Math.max(CFG.SIZE_MIN, p.size - CFG.SIZE_BOMB);
-    p.stats.deaths++;
-    p.state = p.lives > 0 ? "dead" : "out";
-    p.respawnT = CFG.RESPAWN;
-    if (p.state === "out") {
-      p.ghostX = p.x;
-      p.ghostCd = CFG.GHOST_FIRST;
-    }
+    p.stats.hits++;
+    p.inv = CFG.HIT_INV;
 
     // kredit bagi yang baru saja menabrak korban
     const attacker = p.lastHitT > 0 && p.lastHitBy ? this.players.get(p.lastHitBy) : undefined;
@@ -505,20 +468,11 @@ export class Game {
         vy: CFG.ENV_V,
         landed: false,
         t: CFG.ENV_LIFE,
+        from: p.id,
+        fromT: CFG.DROP_LOCK,
       });
     }
-    this.events.push({ k: "die", x: p.x, y: p.y, p: dropped ? 1 : 0, ids: [p.id] });
-  }
-
-  private respawn(p: Player) {
-    p.state = "alive";
-    p.x = rand(120, CFG.W - 120);
-    p.r = CFG.PR * p.size; // ukuran tetap terbawa setelah respawn
-    p.y = p.r;
-    p.vx = p.vy = p.ix = p.iy = 0;
-    p.jumps = 2;
-    p.grounded = false;
-    p.inv = CFG.INVULN;
+    this.events.push({ k: "hit", x: p.x, y: p.y, p: dropped ? 1 : 0, ids: [p.id] });
   }
 
   // ---- simulasi ----
@@ -541,11 +495,9 @@ export class Game {
 
     if (this.phase === "playing") {
       this.stepItems(dt);
-      const anyoneLeft = [...this.players.values()].some((p) => p.connected && p.state !== "out");
       const reached = [...this.players.values()].some((p) => p.score >= this.matchTarget);
       if (reached) this.endMatch("score");
       else if (this.timeLeft <= 0) this.endMatch("time");
-      else if (!anyoneLeft) this.endMatch("wipe");
     } else if (this.phase === "matchEnd" && this.phaseT <= 0) {
       this.toLobby();
     }
@@ -555,18 +507,6 @@ export class Game {
     const live: Player[] = [];
     for (const p of this.players.values()) {
       if (!p.connected) continue;
-      if (p.state === "out") {
-        if (!p.bot) {
-          p.ghostX = Math.max(40, Math.min(CFG.W - 40, p.ghostX + p.ix * CFG.GHOST_SPEED * dt));
-          p.ghostCd = Math.max(0, p.ghostCd - dt);
-        }
-        continue;
-      }
-      if (p.state === "dead") {
-        p.respawnT -= dt;
-        if (p.respawnT <= 0) this.respawn(p);
-        continue;
-      }
       p.inv = Math.max(0, p.inv - dt);
       p.lastHitT = Math.max(0, p.lastHitT - dt);
       const nr = p.r + (CFG.PR * p.size - p.r) * Math.min(1, CFG.GROW_RATE * dt);
@@ -718,6 +658,7 @@ export class Game {
   private stepItems(dt: number) {
     for (const it of [...this.items]) {
       const r = it.k === "bomb" ? CFG.BOMB_R : CFG.ENV_R;
+      if (it.fromT) it.fromT = Math.max(0, it.fromT - dt);
       if (!it.landed) {
         const pb = it.y + r;
         it.y += it.vy * dt;
@@ -744,7 +685,7 @@ export class Game {
       if (it.k === "bomb") {
         let touched = false;
         for (const p of this.players.values()) {
-          if (p.state === "alive" && p.connected && Math.hypot(p.x - it.x, p.y - it.y) < p.r + r) touched = true;
+          if (p.connected && Math.hypot(p.x - it.x, p.y - it.y) < p.r + r) touched = true;
         }
         if (touched || (it.landed && it.t <= 0)) this.explode(it);
       } else if (it.landed && it.t <= 0) {
@@ -753,7 +694,7 @@ export class Game {
         let best: Player | null = null;
         let bd = Infinity;
         for (const p of this.players.values()) {
-          if (p.state !== "alive" || !p.connected) continue;
+          if (!p.connected || (p.id === it.from && (it.fromT ?? 0) > 0)) continue;
           const d = Math.hypot(p.x - it.x, p.y - it.y);
           if (d < p.r + r && d < bd) {
             bd = d;
@@ -776,11 +717,11 @@ export class Game {
     this.items.splice(this.items.indexOf(b), 1);
     this.events.push({ k: "boom", x: b.x, y: b.y, p: 0, ids: [] });
     for (const p of this.players.values()) {
-      if (p.state !== "alive" || !p.connected) continue;
+      if (!p.connected) continue;
       const d = Math.hypot(p.x - b.x, p.y - b.y);
-      if (d < CFG.BOMB_KILL + (p.r - CFG.PR)) { // badan besar lebih mudah kena
-        this.kill(p);
-        if (p.state === "alive") this.push(p, b, d); // kebal: tetap terpental
+      if (d < CFG.BOMB_HIT + (p.r - CFG.PR)) { // badan besar lebih mudah kena
+        this.hit(p);
+        this.push(p, b, d); // kebal pun tetap terpental
       } else if (d < CFG.BOMB_PUSH) {
         this.push(p, b, d);
       }
@@ -806,7 +747,7 @@ export class Game {
     if (this.phase === "countdown") return;
     const skill = this.botSkill;
     for (const p of this.players.values()) {
-      if (!p.bot || p.state !== "alive") continue;
+      if (!p.bot) continue;
       let m = this.botMem.get(p.id);
       if (!m) {
         m = { t: 0, dir: 0, jump: false };
@@ -862,7 +803,7 @@ export class Game {
 
   /** Data statis dunia; dikirim sekali ke layar. */
   world() {
-    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, plats: CFG.PLATS, matchT: CFG.MATCH_T, lives: CFG.LIVES, shios: SHIOS };
+    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, plats: CFG.PLATS, matchT: CFG.MATCH_T, shios: SHIOS };
   }
 
   snapshot() {
@@ -897,18 +838,13 @@ export class Game {
         y: r1(p.y),
         vx: r1(p.vx),
         vy: r1(p.vy),
-        st: p.state,
-        rt: r1(Math.max(0, p.respawnT)),
         inv: p.inv > 0,
         sz: Math.round(p.size * 100) / 100,
-        lv: p.lives,
         g: p.grounded,
         sc: p.score,
         b: p.bot,
         cn: p.connected,
         wn: p.wins,
-        gx: r1(p.ghostX),
-        gc: r1(p.ghostCd),
       })),
     };
   }
@@ -921,10 +857,7 @@ export class Game {
     for (const q of this.players.values()) if (q.score > p.score) rank++;
     return {
       ph: this.phase,
-      st: p.state,
-      rt: r1(Math.max(0, p.respawnT)),
       sc: p.score,
-      lv: p.lives,
       sz: Math.round(p.size * 100) / 100,
       szn: (p.size - CFG.SIZE_MIN) / (CFG.SIZE_MAX - CFG.SIZE_MIN),
       rank,
@@ -938,8 +871,6 @@ export class Game {
       mw: this.winners.includes(id),
       tie: this.winners.length > 1,
       wn: p.wins,
-      gc: r1(p.ghostCd),
-      gx: r1(p.ghostX),
       ...(this.hostId() === id
         ? { ps: [...this.players.values()].filter((q) => !q.bot && q.id !== id).map((q) => ({ i: q.id, n: q.name, sh: q.shio, cn: q.connected })) }
         : {}),

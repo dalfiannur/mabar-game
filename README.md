@@ -16,15 +16,14 @@ Pemain scan QR di layar (HP & PC satu Wi-Fi) → langsung jadi kontroler.
 - **Tujuan: lebih dulu mengumpulkan angpao sebanyak target** (pilihan **5 / 10 / 15**, bawaan 10). Pilih lewat tombol di layar besar (klik, atau tekan 1 / 2 / 3) sebelum mulai; terkunci saat match berjalan dan bertahan antar match. Angpao jatuh dari atas: merah +1, emas +3. Pemain pertama yang mencapai target langsung juara (kalau dua pemain mencapainya di saat yang sama, keduanya juara).
 - **Karakter = 12 shio** (🐭🐮🐯🐰🐲🐍🐴🐐🐵🐔🐶🐷). Tiap pemain memilih shio sendiri di HP saat masuk (satu shio hanya untuk satu pemain), dan bisa menggantinya lewat tombol "Ganti shio" di lobi / layar akhir match.
 - **Ukuran karakter menetap sepanjang match.** Ambil angpao → **membesar** (merah +0,1; emas +0,25; maks ×2). Kena petasan → **mengecil** (−0,3; min ×0,7). Karakter besar **bergerak dan melompat lebih lambat, tapi dorongannya lebih kuat** (massa ∝ luas; ukuran sangat berbeda memberi dorongan ekstra) dan lebih mudah terkena ledakan. Karakter kecil lincah tapi mudah terpental.
-- Jebakan: petasan jatuh dari atas (menyala lalu meledak saat mendarat atau disentuh). Terkena ledakan = **-1 nyawa** (3 nyawa), muncul lagi kebal sebentar; nyawa habis = tersingkir. Ledakan juga mendorong pemain di sekitarnya.
+- **Tidak ada nyawa — yang dimainkan hanya ukuran.** Jebakan: petasan jatuh dari atas (menyala lalu meledak saat mendarat atau disentuh). Terkena ledakan = **mengecil**, **terpental**, dan **kehilangan 1 poin** (kebal 1 detik agar tidak kena beruntun). Tidak ada yang tersingkir; semua bermain sampai ada yang mencapai target.
 - Loncat (2x), tabrakan antar pemain memantul — dorong lawan ke jebakan.
 - Batas waktu cadangan 3 menit bila tak ada yang mencapai 10 (skor tertinggi menang); ubah dengan `MATCH_SECONDS=30 bun start` untuk uji cepat.
 - **Bot sengaja dibuat tidak sempurna** (reaksi lambat, kadang salah pilih angpao atau melamun, jarang menghindari petasan). Atur kemampuannya dengan `BOT_SKILL=0..1 bun start` (bawaan 0,3; 1 = jago).
 - **Jebak lawan = poin.** Jika korban kena petasan ≤3 detik setelah kamu menabraknya, kamu dapat +1.
-- **Kehilangan nyawa = angpao jatuh.** Korban kehilangan 1 poin yang jatuh sebagai angpao bisa direbut siapa saja.
+- **Kena petasan = angpao jatuh.** Poin yang hilang jatuh sebagai angpao yang bisa direbut siapa saja (korban sendiri baru boleh mengambilnya setelah 1,5 detik).
 - Kemenangan dihitung selama sesi ("Juara malam ini"), dan di akhir match muncul penghargaan (Raja Jebakan, Raja Tabrakan, Kolektor Emas, Si Pelompat, Paling Sial).
 - **Pemimpin skor 👑** (unggul ≥2 poin dan sudah ≥3) lebih sering jadi sasaran petasan (50% jatuh di dekatnya) supaya yang tertinggal bisa mengejar.
-- **Hantu 👻:** pemain yang nyawanya habis tidak menonton saja — geser kiri = pindahkan kursor di atas arena, tap = jatuhkan petasan (jeda 6 dtk). Petasan hantu tidak memberi poin.
 
 ## Kontrol
 HP (landscape): geser kiri = gerak (tarik ke bawah = turun dari platform), tap kanan = loncat. Setelah scan, ketuk "KETUK UNTUK MULAI" untuk layar penuh + kunci landscape (iOS Safari tidak mendukung kunci; putar HP manual).

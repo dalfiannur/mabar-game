@@ -79,7 +79,7 @@
 </div>
 <div id="minijoin"><img src="/qr.svg" alt="QR"><span>Scan untuk gabung</span></div>
 <div id="count"></div>
-<div id="tips">🕹 Geser kiri = jalan · 👆 Tap kanan = loncat (2×) · 🧧 Kumpulkan angpao · 🧨 Hindari petasan (kena = −1 nyawa &amp; mengecil)</div>
+<div id="tips">🕹 Geser kiri = jalan · 👆 Tap kanan = loncat (2×) · 🧧 Kumpulkan angpao = membesar · 🧨 Kena petasan = mengecil &amp; kehilangan 1 poin</div>
 <div id="banner"><div class="big" id="bt"></div><div class="sub" id="bs"></div><div id="awards"></div><div id="sess"></div></div>
 <div id="toast"></div>
 <div id="keys">[SPASI] mulai · [1/2/3] target 5/10/15 · [B] tambah bot · [C] hapus bot · [R] ke lobi · [F] layar penuh · [M] suara · [N] musik</div>
@@ -101,7 +101,6 @@ addEventListener("resize", resize); resize();
 fetch("/api/info").then((r) => r.json()).then((i) => { $("url").textContent = i.joinUrl; });
 
 let world = null, S = null, recvAt = 0, ws;
-const LIVES = 3;
 const parts = [], rings = [], pops = [];
 let shake = 0;
 const known = {}; // id -> data pemain terakhir (warna, nama)
@@ -279,14 +278,13 @@ function onEvent(ev) {
   if (ev.k === "bump") { play("bump", ev.p); burst(ev.x, ev.y, "#fff", 8, 160 + ev.p * 0.3); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#fff", r: 20 }); shake = Math.max(shake, Math.min(12, ev.p / 70)); }
   else if (ev.k === "jump") burst(ev.x, ev.y, "rgba(255,255,255,.8)", 5, 110);
   else if (ev.k === "grab") { play("grab", ev.p); burst(ev.x, ev.y, ev.p > 1 ? "#ffd60a" : "#ff6b6b", 22, 300, 120); pops.push({ x: ev.x, y: ev.y - 30, t: 0, text: "+" + ev.p + " ⬆", c: ev.p > 1 ? "#ffd60a" : "#fff" }); rings.push({ x: ev.x, y: ev.y, t: 0, c: col, r: 30 }); }
-  else if (ev.k === "die") { burst(ev.x, ev.y, col, 30, 380, 100); burst(ev.x, ev.y, "#ff9f1c", 14, 300); shake = Math.max(shake, 14); pops.push({ x: ev.x, y: ev.y - 40, t: 0, text: ev.p ? "-❤ -🧧 ⬇" : "-❤ ⬇", c: "#ff4d6d" }); }
+  else if (ev.k === "hit") { burst(ev.x, ev.y, col, 30, 380, 100); burst(ev.x, ev.y, "#ff9f1c", 14, 300); shake = Math.max(shake, 14); pops.push({ x: ev.x, y: ev.y - 40, t: 0, text: ev.p ? "-🧧 ⬇" : "⬇", c: "#ff4d6d" }); }
   else if (ev.k === "trap") {
     const atk = known[ev.ids[0]], vic = known[ev.ids[1]];
     if (atk && vic) toast(`🪤 ${atk.n} menjebak ${vic.n}! +${ev.p}`, atk.c);
     pops.push({ x: ev.x, y: ev.y - 90, t: 0, text: "🪤 +" + ev.p, c: atk ? atk.c : "#fff" });
   }
   else if (ev.k === "boom") { play("boom"); burst(ev.x, ev.y, "#ff9f1c", 40, 520); burst(ev.x, ev.y, "#ffd60a", 25, 380); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#ff9f1c", r: 60, big: true }); shake = Math.max(shake, 20); }
-  else if (ev.k === "ghost") { burst(ev.x, 70, col, 14, 220); pops.push({ x: ev.x, y: 110, t: 0, text: "👻🧨", c: col }); }
   else if (ev.k === "match") for (let i = 0; i < 6; i++) setTimeout(() => burst(Math.random() * 1600, 200 + Math.random() * 300, ["#ffd35a", "#ff4d4d", "#ff9f1c", "#fff1b8"][i % 4], 40, 420, 150), i * 220);
 }
 
@@ -311,9 +309,8 @@ function ui() {
   for (const b of $("target").querySelectorAll("button")) b.classList.toggle("on", Number(b.dataset.n) === S.nt);
 
   const cards = S.pl.map((p) => {
-    const hearts = p.lv > 0 ? "❤".repeat(p.lv) + "🖤".repeat(LIVES - p.lv) : "💀";
-    const dim = p.st === "out" || !p.cn;
-    return `<div class="card${dim ? " dim" : ""}${p.sz >= 1.25 ? " pw" : ""}"><span class="dot" style="background:${p.c}">${world.shios[p.sh].e}</span><span class="meta"><span class="nm">${S.ld === p.i ? "👑 " : ""}${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.st === "out" && !p.b ? "👻" : ""}${p.sz !== 1 ? ` ${p.sz > 1 ? "⬆" : "⬇"}${p.sz}` : ""}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span><i class="prog" style="width:${Math.min(100, (p.sc / S.win) * 100)}%"></i></div>`;
+    const dim = !p.cn;
+    return `<div class="card${dim ? " dim" : ""}${p.sz >= 1.25 ? " pw" : ""}"><span class="dot" style="background:${p.c}">${world.shios[p.sh].e}</span><span class="meta"><span class="nm">${S.ld === p.i ? "👑 " : ""}${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${p.sz > 1 ? "⬆" : p.sz < 1 ? "⬇" : "▫"} ×${p.sz}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span><i class="prog" style="width:${Math.min(100, (p.sc / S.win) * 100)}%"></i></div>`;
   });
   const mid = cards.length >> 1;
   const timer = lobby ? "" : S.ph === "countdown" ? "" : `<div id="timer" class="${S.tl <= 10 && S.ph === "playing" ? "low" : ""}"><span class="tg">🎯 ${S.win}</span><span class="tt">⏱ ${Math.ceil(S.tl)}</span></div>`;
@@ -331,7 +328,7 @@ function ui() {
     b.style.display = "block";
     $("bt").textContent = w.length ? `🏆 ${w.map((p) => `${world.shios[p.sh].e} ${p.n}`).join(" & ")} JUARA!` : "Tidak ada pemenang";
     $("bt").style.color = w.length === 1 ? w[0].c : "#ffd60a";
-    const why = S.wb === "score" ? `Lebih dulu mengumpulkan ${S.win} angpao!` : S.wb === "time" ? "Waktu habis — skor tertinggi menang." : "Semua tersingkir — skor tertinggi menang.";
+    const why = S.wb === "score" ? `Lebih dulu mengumpulkan ${S.win} angpao!` : "Waktu habis — skor tertinggi menang.";
     $("bs").textContent = `${why} Game baru ${Math.ceil(S.pt)} dtk lagi — SPASI / MULAI untuk main lagi`;
     $("awards").innerHTML = S.aw.map((a) => {
       const p = known[a.i];
@@ -393,28 +390,8 @@ function draw(now, dt) {
   // pemain (ekstrapolasi ringan)
   const ahead = Math.min(0.07, (now - recvAt) / 1000);
   for (const p of S.pl) {
-    if (p.st !== "alive" || !p.cn) continue;
+    if (!p.cn) continue;
     drawPlayer(p, p.x + p.vx * ahead, p.y + p.vy * ahead, now);
-  }
-
-  // hantu (pemain tersingkir): kursor di atas + garis titik jatuh petasan
-  if (S.ph === "playing") {
-    for (const p of S.pl) {
-      if (p.st !== "out" || !p.cn || p.b) continue;
-      const ready = p.gc <= 0;
-      ctx.save();
-      ctx.globalAlpha = 0.75;
-      ctx.setLineDash([6, 12]); ctx.strokeStyle = p.c; ctx.lineWidth = ready ? 3 : 1.5;
-      ctx.beginPath(); ctx.moveTo(p.gx, 90); ctx.lineTo(p.gx, F); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = "rgba(48,6,14,.8)"; ctx.beginPath(); ctx.arc(p.gx, 56, 30, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = p.c; ctx.lineWidth = 4; ctx.stroke();
-      if (!ready) { ctx.strokeStyle = "#fff"; ctx.beginPath(); ctx.arc(p.gx, 56, 36, -Math.PI / 2, -Math.PI / 2 + (1 - p.gc / 6) * Math.PI * 2); ctx.stroke(); }
-      ctx.font = "30px \"Noto Color Emoji\",\"Apple Color Emoji\",sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText("👻", p.gx, 58);
-      ctx.font = "800 20px system-ui, sans-serif"; ctx.fillStyle = "#fff"; ctx.textBaseline = "alphabetic";
-      ctx.fillText(p.n + (ready ? " 🧨" : ""), p.gx, 112);
-      ctx.restore();
-    }
   }
 
   // partikel, ring, teks
