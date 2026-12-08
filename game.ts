@@ -36,6 +36,9 @@ export const CFG = {
   POWER_VN: 320, // dorongan minimum saat menabrak lawan
   TRAP_CREDIT: 1, // poin bagi yang menabrak korban sesaat sebelum kena bom
   CREDIT_T: 3, // detik tabrakan masih dihitung sebagai "dorongan"
+  GROW: 1.45, // skala ukuran karakter selama power (angpao biasa)
+  GOLD_GROW: 1.7, // angpao emas
+  GROW_RATE: 10, // kecepatan membesar/mengecil (per detik)
   MIN_PLAYERS: 2,
   ENV_R: 26,
   ENV_V: 300,
@@ -64,6 +67,7 @@ export interface Player {
   token: string; // rahasia milik HP; dipakai untuk reconnect
   name: string;
   color: string;
+  shio: number; // indeks ke SHIOS
   bot: boolean;
   connected: boolean;
   x: number;
@@ -82,6 +86,8 @@ export interface Player {
   score: number;
   lives: number;
   power: number; // sisa detik kekuatan dorong
+  r: number; // radius saat ini (membesar setelah ambil angpao)
+  growTo: number; // skala target selama power
   wins: number; // kemenangan match selama sesi (bertahan lewat token)
   lastHitBy: string | null; // id penabrak terakhir
   lastHitT: number; // sisa detik kredit dorongan
@@ -131,7 +137,27 @@ export interface GameEvent {
   ids: string[];
 }
 
-const COLORS = ["#ff4d6d", "#4cc9f0", "#ffd60a", "#80ed99", "#b388ff", "#ff9f1c", "#f72585", "#2ec4b6"];
+export interface Shio {
+  n: string; // nama
+  e: string; // emoji
+  c: string; // warna pemain
+}
+
+/** 12 shio; tiap shio punya warna sendiri dan hanya boleh dipakai satu pemain. */
+export const SHIOS: Shio[] = [
+  { n: "Tikus", e: "🐭", c: "#b0bec5" },
+  { n: "Kerbau", e: "🐮", c: "#c9a27e" },
+  { n: "Macan", e: "🐯", c: "#ff9f1c" },
+  { n: "Kelinci", e: "🐰", c: "#ffb3d1" },
+  { n: "Naga", e: "🐲", c: "#ffd60a" },
+  { n: "Ular", e: "🐍", c: "#80ed99" },
+  { n: "Kuda", e: "🐴", c: "#b388ff" },
+  { n: "Kambing", e: "🐐", c: "#4dd0e1" },
+  { n: "Monyet", e: "🐵", c: "#4c8dff" },
+  { n: "Ayam", e: "🐔", c: "#d0ff4d" },
+  { n: "Anjing", e: "🐶", c: "#fff1e6" },
+  { n: "Babi", e: "🐷", c: "#ff4de1" },
+];
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -174,35 +200,57 @@ export class Game {
 
   // ---- join / leave ----
 
-  /** Masuk atau reconnect memakai token. Return null jika penuh. */
-  join(token: string, name: string): Player | null {
+  /** Shio bebas? `token` = pemilik yang dikecualikan (untuk ganti shio sendiri). */
+  shioAvailable(shio: number, token?: string): boolean {
+    if (!Number.isInteger(shio) || shio < 0 || shio >= SHIOS.length) return false;
+    for (const p of this.players.values()) if (p.shio === shio && p.token !== token) return false;
+    return true;
+  }
+
+  takenShios(): number[] {
+    return [...this.players.values()].map((p) => p.shio);
+  }
+
+  private freeShio(pref?: number): number {
+    if (pref !== undefined && this.shioAvailable(pref)) return pref;
+    const free = SHIOS.map((_, i) => i).filter((i) => this.shioAvailable(i));
+    return free[Math.floor(Math.random() * free.length)] ?? 0;
+  }
+
+  /** Masuk atau reconnect memakai token. Shio hanya bisa diganti saat lobi/akhir match. Return null jika penuh. */
+  join(token: string, name: string, shio?: number): Player | null {
     for (const p of this.players.values()) {
-      if (p.token === token) {
-        p.connected = true;
-        p.name = name;
-        return p;
+      if (p.token !== token) continue;
+      p.connected = true;
+      p.name = name;
+      if (shio !== undefined && shio !== p.shio && this.idle && this.shioAvailable(shio, token)) {
+        p.shio = shio;
+        p.color = SHIOS[shio].c;
       }
+      return p;
     }
     if (this.players.size >= CFG.MAX_PLAYERS) return null;
-    return this.create(token, name, false);
+    return this.create(token, name, false, shio);
   }
 
   addBot(): Player | null {
     if (this.players.size >= CFG.MAX_PLAYERS) return null;
-    return this.create("bot-" + ++this.seq, "Bot " + this.seq, true);
+    const shio = this.freeShio();
+    return this.create("bot-" + ++this.seq, "Bot " + SHIOS[shio].n, true, shio);
   }
 
   clearBots() {
     for (const [id, p] of this.players) if (p.bot) this.players.delete(id);
   }
 
-  private create(token: string, name: string, bot: boolean): Player {
-    const used = new Set([...this.players.values()].map((p) => p.color));
+  private create(token: string, name: string, bot: boolean, pref?: number): Player {
+    const shio = this.freeShio(pref);
     const p: Player = {
       id: "p" + ++this.seq,
       token,
       name,
-      color: COLORS.find((c) => !used.has(c)) ?? COLORS[0],
+      color: SHIOS[shio].c,
+      shio,
       bot,
       connected: true,
       x: 0,
@@ -221,6 +269,8 @@ export class Game {
       score: 0,
       lives: CFG.LIVES,
       power: 0,
+      r: CFG.PR,
+      growTo: 1,
       wins: this.winsByToken.get(token) ?? 0,
       lastHitBy: null,
       lastHitT: 0,
@@ -318,6 +368,8 @@ export class Game {
     p.state = "alive";
     p.inv = 0;
     p.power = 0;
+    p.r = CFG.PR;
+    p.growTo = 1;
   }
 
   private endMatch() {
@@ -400,6 +452,8 @@ export class Game {
     p.state = "alive";
     p.x = rand(120, CFG.W - 120);
     p.y = CFG.PR;
+    p.r = CFG.PR;
+    p.growTo = 1;
     p.vx = p.vy = p.ix = p.iy = 0;
     p.jumps = 2;
     p.grounded = false;
@@ -446,7 +500,8 @@ export class Game {
       p.inv = Math.max(0, p.inv - dt);
       p.power = Math.max(0, p.power - dt);
       p.lastHitT = Math.max(0, p.lastHitT - dt);
-      p.pb = p.y + CFG.PR;
+      p.r += (CFG.PR * (p.power > 0 ? p.growTo : 1) - p.r) * Math.min(1, CFG.GROW_RATE * dt);
+      p.pb = p.y + p.r;
       p.vx += p.ix * (p.grounded ? CFG.GROUND_ACCEL : CFG.AIR_ACCEL) * dt;
       const drag = p.grounded ? (Math.abs(p.ix) < 0.05 ? CFG.STOP_DRAG : CFG.GROUND_DRAG) : CFG.AIR_DRAG;
       p.vx *= Math.exp(-drag * dt);
@@ -456,7 +511,7 @@ export class Game {
         p.vy = p.jumps === 2 ? -CFG.JUMP_V : -CFG.JUMP2_V;
         p.jumps--;
         p.jumpBuf = 0;
-        this.events.push({ k: "jump", x: p.x, y: p.y + CFG.PR, p: 0, ids: [p.id] });
+        this.events.push({ k: "jump", x: p.x, y: p.y + p.r, p: 0, ids: [p.id] });
         p.stats.jumps++;
       }
       p.vy += CFG.G * dt;
@@ -476,7 +531,7 @@ export class Game {
         let dx = b.x - a.x,
           dy = b.y - a.y;
         let d = Math.hypot(dx, dy);
-        if (d >= CFG.PR * 2) continue;
+        if (d >= a.r + b.r) continue;
         if (d < 1e-6) {
           dx = Math.random() - 0.5;
           dy = -0.1;
@@ -486,7 +541,7 @@ export class Game {
         dy /= d;
         const ma = a.power > 0 ? CFG.POWER_MASS : 1;
         const mb = b.power > 0 ? CFG.POWER_MASS : 1;
-        const overlap = CFG.PR * 2 - d;
+        const overlap = a.r + b.r - d;
         const sa = (overlap * mb) / (ma + mb);
         const sb = (overlap * ma) / (ma + mb);
         a.x -= dx * sa;
@@ -521,25 +576,25 @@ export class Game {
 
     // dinding, langit-langit, lantai, platform (satu arah; tekan bawah untuk turun)
     for (const p of live) {
-      if (p.x < CFG.PR) {
-        p.x = CFG.PR;
+      if (p.x < p.r) {
+        p.x = p.r;
         p.vx = Math.abs(p.vx) * 0.6;
-      } else if (p.x > CFG.W - CFG.PR) {
-        p.x = CFG.W - CFG.PR;
+      } else if (p.x > CFG.W - p.r) {
+        p.x = CFG.W - p.r;
         p.vx = -Math.abs(p.vx) * 0.6;
       }
-      if (p.y < CFG.PR) {
-        p.y = CFG.PR;
+      if (p.y < p.r) {
+        p.y = p.r;
         p.vy = Math.abs(p.vy) * 0.3;
       }
-      if (p.y + CFG.PR >= CFG.FLOOR) {
-        p.y = CFG.FLOOR - CFG.PR;
+      if (p.y + p.r >= CFG.FLOOR) {
+        p.y = CFG.FLOOR - p.r;
         p.vy = Math.min(0, p.vy);
         p.grounded = true;
       } else if (p.vy >= 0 && p.iy < 0.7) {
         for (const pl of CFG.PLATS) {
-          if (p.pb <= pl.y + 4 && p.y + CFG.PR >= pl.y && p.x >= pl.x1 - CFG.PR * 0.4 && p.x <= pl.x2 + CFG.PR * 0.4) {
-            p.y = pl.y - CFG.PR;
+          if (p.pb <= pl.y + 4 && p.y + p.r >= pl.y && p.x >= pl.x1 - p.r * 0.4 && p.x <= pl.x2 + p.r * 0.4) {
+            p.y = pl.y - p.r;
             p.vy = 0;
             p.grounded = true;
             break;
@@ -602,18 +657,18 @@ export class Game {
       if (it.k === "bomb") {
         let touched = false;
         for (const p of this.players.values()) {
-          if (p.state === "alive" && p.connected && Math.hypot(p.x - it.x, p.y - it.y) < CFG.PR + r) touched = true;
+          if (p.state === "alive" && p.connected && Math.hypot(p.x - it.x, p.y - it.y) < p.r + r) touched = true;
         }
         if (touched || (it.landed && it.t <= 0)) this.explode(it);
       } else if (it.landed && it.t <= 0) {
         this.items.splice(this.items.indexOf(it), 1);
       } else {
         let best: Player | null = null;
-        let bd = CFG.PR + r;
+        let bd = Infinity;
         for (const p of this.players.values()) {
           if (p.state !== "alive" || !p.connected) continue;
           const d = Math.hypot(p.x - it.x, p.y - it.y);
-          if (d < bd) {
+          if (d < p.r + r && d < bd) {
             bd = d;
             best = p;
           }
@@ -623,6 +678,7 @@ export class Game {
           best.score += value;
           if (it.k === "gold") best.stats.golds++;
           best.power = it.k === "gold" ? CFG.GOLD_POWER_T : CFG.POWER_T;
+          best.growTo = it.k === "gold" ? CFG.GOLD_GROW : CFG.GROW;
           this.items.splice(this.items.indexOf(it), 1);
           this.events.push({ k: "grab", x: it.x, y: it.y, p: value, ids: [best.id] });
         }
@@ -703,7 +759,7 @@ export class Game {
 
   /** Data statis dunia; dikirim sekali ke layar. */
   world() {
-    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, plats: CFG.PLATS, matchT: CFG.MATCH_T, lives: CFG.LIVES };
+    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, plats: CFG.PLATS, matchT: CFG.MATCH_T, lives: CFG.LIVES, shios: SHIOS };
   }
 
   snapshot() {
@@ -727,6 +783,8 @@ export class Game {
         i: p.id,
         n: p.name,
         c: p.color,
+        sh: p.shio,
+        r: r1(p.r),
         x: r1(p.x),
         y: r1(p.y),
         vx: r1(p.vx),
@@ -767,6 +825,7 @@ export class Game {
       mw: this.winners.includes(id),
       tie: this.winners.length > 1,
       wn: p.wins,
+      sh: p.shio,
     };
   }
 }

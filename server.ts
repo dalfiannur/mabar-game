@@ -1,7 +1,7 @@
 import { networkInterfaces } from "node:os";
 import { join, normalize } from "node:path";
 import qrcode from "qrcode-generator";
-import { CFG, Game, type GameEvent } from "./game";
+import { CFG, Game, SHIOS, type GameEvent } from "./game";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const PUBLIC = join(import.meta.dir, "public");
@@ -64,6 +64,7 @@ const server = Bun.serve<WsData>({
       return srv.upgrade(req, { data: { role: "none", pid: null } }) ? undefined : new Response("upgrade gagal", { status: 400 });
     }
     if (url.pathname === "/api/info") return Response.json({ joinUrl: joinUrlFor(req, url) });
+    if (url.pathname === "/api/shios") return Response.json({ shios: SHIOS, taken: game.takenShios() });
     if (url.pathname === "/qr.svg") {
       return new Response(qrSvg(joinUrlFor(req, url)), { headers: { "content-type": "image/svg+xml" } });
     }
@@ -101,7 +102,9 @@ const server = Bun.serve<WsData>({
               .replace(/[\u0000-\u001f<>]/g, "")
               .trim()
               .slice(0, 12) || "Pemain";
-          const p = game.join(token, name);
+          const shio = typeof m.shio === "number" ? m.shio : undefined;
+          if (shio !== undefined && !game.shioAvailable(shio, token)) return send(ws, { t: "taken", taken: game.takenShios() });
+          const p = game.join(token, name, shio);
           if (!p) return send(ws, { t: "full" });
           const old = sockets.get(p.id);
           if (old && old !== ws) {
@@ -111,7 +114,7 @@ const server = Bun.serve<WsData>({
           sockets.set(p.id, ws);
           d.role = "player";
           d.pid = p.id;
-          send(ws, { t: "welcome", name: p.name, color: p.color });
+          send(ws, { t: "welcome", name: p.name, color: p.color, shio: p.shio });
           send(ws, { t: "me", ...game.me(p.id) });
           break;
         }

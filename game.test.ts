@@ -212,3 +212,56 @@ test("satu pemain + bot bisa mulai; saat match berjalan tidak idle dan tidak bis
   expect(g.idle).toBe(false);
   expect(g.canStart()).toBe(false);
 });
+
+test("shio unik per pemain; shio yang sudah dipakai ditolak, bot mengambil yang bebas", () => {
+  const g = new Game();
+  const a = g.join("token-aaaaaaaa", "A", 4)!; // Naga
+  expect(a.shio).toBe(4);
+  expect(g.shioAvailable(4)).toBe(false);
+  expect(g.shioAvailable(4, "token-aaaaaaaa")).toBe(true); // pemilik sendiri boleh memilihnya lagi
+  const b = g.join("token-bbbbbbbb", "B", 4)!; // diminta tapi sudah dipakai -> dapat shio lain
+  expect(b.shio).not.toBe(4);
+  const bots = Array.from({ length: 6 }, () => g.addBot()!);
+  const all = [a, b, ...bots].map((p) => p.shio);
+  expect(new Set(all).size).toBe(all.length);
+  expect(g.shioAvailable(99)).toBe(false);
+});
+
+test("ganti shio hanya saat lobi/akhir match", () => {
+  const g = new Game();
+  const a = g.join("token-aaaaaaaa", "A", 0)!;
+  g.join("token-bbbbbbbb", "B", 1);
+  g.join("token-aaaaaaaa", "A", 7);
+  expect(a.shio).toBe(7); // lobi: boleh
+  expect(a.color).toBe("#4dd0e1");
+  g.start();
+  g.join("token-aaaaaaaa", "A", 9);
+  expect(a.shio).toBe(7); // match berjalan: diabaikan
+});
+
+test("ambil angpao membuat karakter membesar lalu mengecil lagi setelah power habis", () => {
+  const { g, a, b } = setup();
+  b.x = 1500;
+  a.x = 400;
+  a.y = CFG.FLOOR - CFG.PR;
+  g.items.push({ id: 1, k: "env", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
+  run(g, 0.6);
+  expect(a.r).toBeGreaterThan(CFG.PR * 1.4);
+  expect(a.r).toBeLessThanOrEqual(CFG.PR * CFG.GROW + 0.01);
+  expect(a.y + a.r).toBeLessThanOrEqual(CFG.FLOOR + 0.01); // tetap di atas lantai
+  run(g, CFG.POWER_T + 1);
+  expect(a.r).toBeCloseTo(CFG.PR, 0);
+});
+
+test("jari-jari besar dipakai di tabrakan: karakter besar tidak menembus lawan", () => {
+  const { g, a, b } = setup();
+  a.r = CFG.PR * CFG.GROW;
+  a.power = 10;
+  a.growTo = CFG.GROW;
+  a.x = 400;
+  a.y = CFG.FLOOR - a.r;
+  b.x = 400 + a.r + CFG.PR - 5; // overlap dengan jari-jari besar
+  b.y = CFG.FLOOR - CFG.PR;
+  g.tick(1 / 60);
+  expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThanOrEqual(a.r + b.r - 0.5);
+});

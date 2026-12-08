@@ -54,18 +54,36 @@
     #join h1 { font-size: 24px; }
     #name, #go { padding: 8px; font-size: 18px; }
   }
+  /* pemilih shio */
+  #join { overflow-y: auto; touch-action: pan-y; justify-content: flex-start; gap: 10px; }
+  #join[hidden] { display: none; }
+  #join > :first-child { margin-top: auto; }
+  #join > :last-child { margin-bottom: auto; }
+  #join .row { display: flex; gap: 8px; width: min(520px, 100%); }
+  #join .row input { flex: 1; min-width: 0; width: auto; }
+  #join .row #go { width: auto; padding: 12px 20px; }
+  #join .lbl { opacity: .7; font-size: 14px; }
+  #shios { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; width: min(640px, 100%); }
+  .sh { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border-radius: 12px; background: rgba(255,255,255,.08); border: 2px solid transparent; touch-action: manipulation; }
+  .sh b { font-size: 26px; font-weight: 400; line-height: 1.1; }
+  .sh span { font-size: 11px; opacity: .85; }
+  .sh.sel { border-color: var(--c); background: color-mix(in srgb, var(--c) 28%, transparent); }
+  .sh.taken { opacity: .25; pointer-events: none; }
+  @media (orientation: portrait) { #shios { grid-template-columns: repeat(4, 1fr); } }
+  #change { position: absolute; top: max(6px, env(safe-area-inset-top)); left: 8px; padding: 6px 10px; font-size: 13px; font-weight: 700; border-radius: 10px; background: rgba(255,255,255,.14); display: none; z-index: 5; touch-action: manipulation; }
 </style>
 </head>
 <body>
 <div id="join">
   <h1>🧧 REBUT ANGPAO</h1>
-  <p>Masukkan namamu untuk bergabung</p>
-  <input id="name" maxlength="12" placeholder="Nama" autocomplete="off">
-  <button id="go">GABUNG</button>
+  <div class="row"><input id="name" maxlength="12" placeholder="Nama" autocomplete="off"><button id="go">GABUNG</button></div>
+  <div class="lbl">Pilih shio-mu</div>
+  <div id="shios"></div>
   <div id="err"></div>
 </div>
 
 <div id="pad" hidden>
+  <button id="change">🔁 Ganti shio</button>
   <div id="top"><div id="info"><span id="chip"></span><span id="lives"></span><span id="score"></span></div><div id="status"></div><div id="powbar"><i></i></div></div>
   <div class="zone" id="zl"><div id="base"></div><div id="knob"></div><div class="hint">GESER</div></div>
   <div class="zone" id="zr"><div id="jump">LONCAT</div></div>
@@ -85,6 +103,7 @@ const token = sessionStorage.getItem("mabar-token") ?? (() => {
 })();
 
 let ws, name = localStorage.getItem("mabar-name") ?? "", joined = false, me = null;
+let shios = [], taken = [], mine = -1, chosen = Number(localStorage.getItem("mabar-shio") ?? -1);
 $("name").value = name;
 
 function connect() {
@@ -95,13 +114,21 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.t === "welcome") {
       joined = true;
+      mine = chosen = m.shio;
+      localStorage.setItem("mabar-shio", String(m.shio));
       $("join").hidden = true; $("pad").hidden = false;
+      $("go").textContent = "GABUNG";
       $("pad").style.setProperty("--c", m.color);
-      $("chip").textContent = m.name;
+      $("chip").textContent = `${shios[m.shio]?.e ?? ""} ${m.name}`;
       maybeTap();
     } else if (m.t === "full") {
       joined = false; $("join").hidden = false; $("pad").hidden = true;
       $("err").textContent = "Game penuh (maks 8 pemain).";
+    } else if (m.t === "taken") {
+      joined = false; chosen = -1; taken = m.taken;
+      $("join").hidden = false; $("pad").hidden = true;
+      $("err").textContent = "Shio itu sudah dipakai, pilih yang lain.";
+      preselect();
     } else if (m.t === "me") {
       me = m; render();
     } else if (m.t === "ev") {
@@ -109,7 +136,7 @@ function connect() {
     }
   };
 }
-const sendJoin = () => ws.readyState === 1 && ws.send(JSON.stringify({ t: "join", id: token, name }));
+const sendJoin = () => ws.readyState === 1 && ws.send(JSON.stringify({ t: "join", id: token, name, shio: chosen >= 0 ? chosen : undefined }));
 const tx = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
 // layar penuh + kunci landscape (butuh sentuhan pengguna; tidak didukung iOS Safari -> lewati)
@@ -157,6 +184,7 @@ function render() {
   $("start").style.display = me.can ? "block" : "none";
   $("botdel").style.display = me.bots > 0 ? "block" : "none";
   $("botadd").textContent = me.bots > 0 ? `+ BOT (${me.bots})` : "+ BOT";
+  $("change").style.display = me.ph === "lobby" || me.ph === "matchEnd" ? "block" : "none";
   const pb = $("powbar");
   pb.style.visibility = me.pw > 0 ? "visible" : "hidden";
   pb.firstElementChild.style.width = Math.min(100, (me.pw / POWER_BAR) * 100) + "%";
@@ -166,6 +194,7 @@ function render() {
 function doJoin() {
   name = $("name").value.trim() || "Pemain";
   localStorage.setItem("mabar-name", name);
+  if (chosen < 0) { $("err").textContent = "Pilih shio dulu."; return; }
   $("err").textContent = "";
   joined = true; // supaya reconnect otomatis
   sendJoin();
@@ -175,6 +204,34 @@ $("name").onkeydown = (e) => e.key === "Enter" && doJoin();
 $("start").onclick = () => tx({ t: "start" });
 $("botadd").onclick = () => tx({ t: "bot" });
 $("botdel").onclick = () => tx({ t: "clearBots" });
+
+// ---- pemilih shio ----
+function renderShios() {
+  $("shios").innerHTML = shios.map((s, i) =>
+    `<button class="sh${i === chosen ? " sel" : ""}${taken.includes(i) && i !== mine ? " taken" : ""}" data-i="${i}" style="--c:${s.c}"><b>${s.e}</b><span>${s.n}</span></button>`).join("");
+}
+async function loadShios() {
+  const r = await (await fetch("/api/shios")).json();
+  shios = r.shios; taken = r.taken;
+  renderShios();
+}
+// pilih otomatis shio bebas pertama bila belum ada pilihan yang valid
+function preselect() {
+  if (chosen < 0 || (taken.includes(chosen) && chosen !== mine)) chosen = shios.findIndex((_, i) => !taken.includes(i));
+  renderShios();
+}
+$("shios").onclick = (e) => {
+  const b = e.target.closest(".sh");
+  if (!b || b.classList.contains("taken")) return;
+  chosen = Number(b.dataset.i);
+  renderShios();
+};
+$("change").onclick = () => {
+  $("pad").hidden = true; $("join").hidden = false;
+  $("go").textContent = "SIMPAN";
+  loadShios().then(preselect);
+};
+setInterval(() => { if (!$("join").hidden) loadShios().catch(() => {}); }, 2000);
 
 // ---- joystick (kiri) + loncat (kanan) ----
 const R = 60;
@@ -221,8 +278,11 @@ setInterval(() => {
 
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 connect();
-// dari scan QR: jika nama sudah tersimpan, langsung masuk
-if (name) { const iv = setInterval(() => { if (ws.readyState === 1) { clearInterval(iv); doJoin(); } }, 50); }
+// dari scan QR: jika nama & shio tersimpan, langsung masuk (server menolak bila shio sudah dipakai -> tampil pemilih)
+loadShios().then(() => {
+  if (name && chosen >= 0) { const iv = setInterval(() => { if (ws.readyState === 1) { clearInterval(iv); doJoin(); } }, 50); }
+  else preselect();
+});
 </script>
 </body>
 </html>

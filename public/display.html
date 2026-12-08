@@ -13,7 +13,7 @@
   .card { display: flex; align-items: center; gap: .8vh; padding: .8vh 1.1vh; border-radius: 1.4vh; background: rgba(8,12,28,.72); border: .3vh solid transparent; flex: 1 1 0; min-width: 0; max-width: 13vw; overflow: hidden; }
   .card.dim { opacity: .4; }
   .card.pw { border-color: #ffd60a; box-shadow: 0 0 2vh #ffd60a88; }
-  .dot { width: 3.6vh; height: 3.6vh; border-radius: 50%; flex: none; }
+  .dot { width: 3.6vh; height: 3.6vh; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-size: 2.2vh; line-height: 1; }
   .meta { display: flex; flex-direction: column; min-width: 0; flex: 1; }
   .nm { font-size: 2vh; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hp { font-size: 1.6vh; letter-spacing: 0; white-space: nowrap; }
@@ -162,7 +162,7 @@ function ui() {
   const cards = S.pl.map((p) => {
     const hearts = p.lv > 0 ? "❤".repeat(p.lv) + "🖤".repeat(LIVES - p.lv) : "💀";
     const dim = p.st === "out" || !p.cn;
-    return `<div class="card${dim ? " dim" : ""}${p.pw > 0 ? " pw" : ""}"><span class="dot" style="background:${p.c}"></span><span class="meta"><span class="nm">${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span></div>`;
+    return `<div class="card${dim ? " dim" : ""}${p.pw > 0 ? " pw" : ""}"><span class="dot" style="background:${p.c}">${world.shios[p.sh].e}</span><span class="meta"><span class="nm">${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span></div>`;
   });
   const mid = cards.length >> 1;
   const timer = lobby ? "" : S.ph === "countdown" ? "" : `<div id="timer" class="${S.tl <= 10 && S.ph === "playing" ? "low" : ""}">${Math.ceil(S.tl)}</div>`;
@@ -177,7 +177,7 @@ function ui() {
   if (S.ph === "matchEnd") {
     const w = S.mw.map((id) => known[id]).filter(Boolean);
     b.style.display = "block";
-    $("bt").textContent = w.length ? `🏆 ${w.map((p) => p.n).join(" & ")} JUARA!` : "Tidak ada pemenang";
+    $("bt").textContent = w.length ? `🏆 ${w.map((p) => `${world.shios[p.sh].e} ${p.n}`).join(" & ")} JUARA!` : "Tidak ada pemenang";
     $("bt").style.color = w.length === 1 ? w[0].c : "#ffd60a";
     $("bs").textContent = `Game baru dalam ${Math.ceil(S.pt)} dtk — SPASI / MULAI untuk main lagi`;
     $("awards").innerHTML = S.aw.map((a) => {
@@ -333,7 +333,7 @@ function drawItem(it, now) {
 }
 
 function drawPlayer(p, x, y, now) {
-  const r = world.pr;
+  const r = p.r;
   ctx.save();
   ctx.globalAlpha = p.inv && Math.sin(now / 45) > 0 ? 0.35 : 1;
   if (p.pw > 0) { // aura kekuatan dorong
@@ -353,11 +353,11 @@ function drawPlayer(p, x, y, now) {
   gr.addColorStop(0, "#fff"); gr.addColorStop(0.3, p.c); gr.addColorStop(1, p.c);
   ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
   ctx.lineWidth = 4; ctx.strokeStyle = p.pw > 0 ? "#ffd60a" : "rgba(0,0,0,.4)"; ctx.stroke();
-  const look = Math.max(-1, Math.min(1, p.vx / 300));
-  for (const ex of [-10, 10]) {
-    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ex + look * 3, -5, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(ex + look * 6, -5 + Math.max(-1, Math.min(1, p.vy / 600)) * 3, 4, 0, Math.PI * 2); ctx.fill();
-  }
+  // wajah shio: lingkaran terang di tengah agar emoji terbaca di atas warna pemain
+  ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.beginPath(); ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2); ctx.fill();
+  ctx.font = `${Math.round(r * 1.2)}px "Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(world.shios[p.sh].e, 0, 2);
   ctx.restore();
 
   ctx.save();
