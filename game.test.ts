@@ -528,3 +528,23 @@ test("bot berkemampuan rendah mengumpulkan angpao jauh lebih lambat daripada bot
   // selisih sekitar 2,5x pada simulasi; ambang 1,5x memberi margin untuk keacakan
   expect(totalTime(0.1)).toBeGreaterThan(totalTime(1) * 1.5);
 });
+
+test("angpao muncul terbatas (ENV_MAX) dan goyangannya selalu dalam batas simpangan", () => {
+  const { g } = setup();
+  g.envT = 0;
+  g.bombT = 1e9;
+  let maxAlive = 0;
+  let seenFalling = 0;
+  for (let i = 0; i < 60 * 30; i++) {
+    g.tick(1 / 60);
+    maxAlive = Math.max(maxAlive, g.items.filter((it) => it.k !== "bomb").length);
+    for (const it of g.items) {
+      if (it.k === "bomb" || it.landed || it.sway === undefined || it.x0 === undefined) continue;
+      seenFalling++;
+      expect(Math.abs(it.x - it.x0)).toBeLessThanOrEqual(it.sway + 1e-6);
+    }
+    if (g.phase !== "playing") break;
+  }
+  expect(seenFalling).toBeGreaterThan(0);
+  expect(maxAlive).toBeLessThanOrEqual(CFG.ENV_MAX);
+});

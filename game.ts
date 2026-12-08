@@ -45,10 +45,12 @@ export const CFG = {
   CREDIT_T: 3, // detik tabrakan masih dihitung sebagai "dorongan"
   GROW_RATE: 10, // kecepatan membesar/mengecil (per detik)
   MIN_PLAYERS: 2,
-  ENV_R: 26,
-  ENV_V: 300,
-  ENV_LIFE: 6,
-  ENV_MAX: 3,
+  ENV_R: 22, // radius sambar angpao (diperkecil agar tidak terlalu mudah)
+  ENV_V: 360, // kecepatan jatuh
+  ENV_LIFE: 4, // detik angpao bertahan setelah mendarat
+  ENV_MAX: 2, // jumlah angpao maksimum sekaligus (di luar yang dijatuhkan korban)
+  ENV_SWAY: 55, // simpangan kiri-kanan saat jatuh: titik mendarat sulit ditebak
+  ENV_GAP: [2.6, 4.2], // jeda antar kemunculan angpao (detik)
   GOLD_CHANCE: 0.15,
   BOMB_V: 380,
   BOMB_R: 20,
@@ -132,6 +134,9 @@ export interface Item {
   vy: number;
   landed: boolean;
   t: number; // amplop: sisa umur setelah mendarat; bom: sisa sumbu setelah mendarat
+  x0?: number; // titik awal jatuh (untuk goyangan)
+  ph?: number; // fase goyangan
+  sway?: number; // amplitudo goyangan; kosong = jatuh lurus
 }
 
 export interface GameEvent {
@@ -643,10 +648,11 @@ export class Game {
   private spawnItems(dt: number) {
     this.envT -= dt;
     if (this.envT <= 0) {
-      this.envT = rand(1.6, 2.8);
+      this.envT = rand(CFG.ENV_GAP[0], CFG.ENV_GAP[1]);
       if (this.count("env", "gold") < CFG.ENV_MAX) {
         const k: ItemKind = Math.random() < CFG.GOLD_CHANCE ? "gold" : "env";
-        this.items.push({ id: ++this.itemSeq, k, x: rand(80, CFG.W - 80), y: -30, vy: CFG.ENV_V, landed: false, t: CFG.ENV_LIFE });
+        const x = rand(80, CFG.W - 80);
+        this.items.push({ id: ++this.itemSeq, k, x, y: -30, vy: CFG.ENV_V, landed: false, t: CFG.ENV_LIFE, x0: x, ph: rand(0, Math.PI * 2), sway: CFG.ENV_SWAY });
       }
     }
     this.bombT -= dt;
@@ -664,6 +670,7 @@ export class Game {
       if (!it.landed) {
         const pb = it.y + r;
         it.y += it.vy * dt;
+        if (it.sway) it.x = Math.max(40, Math.min(CFG.W - 40, (it.x0 ?? it.x) + Math.sin(it.y * 0.012 + (it.ph ?? 0)) * it.sway));
         const bottom = it.y + r;
         let land = bottom >= CFG.FLOOR ? CFG.FLOOR : null;
         if (land === null) {
