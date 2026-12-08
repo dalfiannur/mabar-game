@@ -173,13 +173,13 @@ function render() {
     case "playing":
       s = me.st === "out" ? "Nyawa habis! Tonton dulu 👀"
         : me.st === "dead" ? `Kena jebakan! Muncul lagi ${Math.ceil(me.rt)} dtk`
-        : me.sz >= 1.25 ? "⬆ BESAR! Lambat, tapi dorongannya kuat" : me.sz < 0.9 ? "⬇ Kecil: lincah, tapi mudah terpental" : "Ambil angpao, hindari petasan!";
+        : me.sz >= 1.25 ? "⬆ BESAR! Lambat, tapi dorongannya kuat" : me.sz < 0.9 ? "⬇ Kecil: lincah, tapi mudah terpental" : `Kumpulkan ${me.win} angpao lebih dulu, hindari petasan!`;
       break;
     case "matchEnd": s = me.mw ? (me.tie ? "🏆 Kamu juara (seri)!" : "🏆 KAMU JUARA!") : `Game selesai — peringkat #${me.rank}`; break;
   }
   $("status").textContent = s;
   $("lives").textContent = me.ph === "lobby" ? "" : me.lv > 0 ? "❤".repeat(me.lv) + "🖤".repeat(LIVES - me.lv) : "💀";
-  $("score").textContent = me.ph === "lobby" ? `${me.n} pemain` : `🧧 ${me.sc} · #${me.rank} · ⏱ ${me.tl}s · ×${me.sz}`;
+  $("score").textContent = me.ph === "lobby" ? `${me.n} pemain` : `🧧 ${me.sc}/${me.win} · #${me.rank} · ⏱ ${me.tl}s · ×${me.sz}`;
   $("hostbar").style.display = me.host && (me.ph === "lobby" || me.ph === "matchEnd") ? "flex" : "none";
   $("start").style.display = me.can ? "block" : "none";
   $("botdel").style.display = me.bots > 0 ? "block" : "none";

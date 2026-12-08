@@ -382,3 +382,55 @@ test("karakter ukuran maksimum masih bisa naik ke platform dengan lompat ganda (
   }
   expect(best).toBeGreaterThan(need + 30);
 });
+
+test("pemain pertama yang mencapai WIN_SCORE langsung menang, tanpa menunggu waktu habis", () => {
+  const { g, a, b } = setup();
+  b.x = 1500;
+  a.x = 400;
+  a.y = CFG.FLOOR - CFG.PR;
+  a.score = CFG.WIN_SCORE - 1;
+  expect(g.timeLeft).toBeGreaterThan(100);
+  g.items.push({ id: 1, k: "env", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
+  run(g, 0.05);
+  expect(g.phase).toBe("matchEnd");
+  expect(g.winBy).toBe("score");
+  expect(g.winners).toEqual([a.id]);
+  expect(a.score).toBe(CFG.WIN_SCORE);
+});
+
+test("di bawah WIN_SCORE match terus berjalan; batas waktu cadangan memilih skor tertinggi", () => {
+  const { g, a } = setup();
+  a.score = CFG.WIN_SCORE - 1;
+  run(g, 1);
+  expect(g.phase).toBe("playing");
+  g.timeLeft = 0.01;
+  run(g, 0.05);
+  expect(g.winBy).toBe("time");
+  expect(g.winners).toEqual([a.id]);
+});
+
+test("dua pemain mencapai WIN_SCORE pada tick yang sama: seri, keduanya juara", () => {
+  const { g, a, b } = setup();
+  a.x = 300;
+  b.x = 1200;
+  a.y = b.y = CFG.FLOOR - CFG.PR;
+  a.score = b.score = CFG.WIN_SCORE - 1;
+  g.items.push({ id: 1, k: "env", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
+  g.items.push({ id: 2, k: "env", x: b.x, y: b.y, vy: 0, landed: true, t: 5 });
+  run(g, 0.05);
+  expect(g.winBy).toBe("score");
+  expect([...g.winners].sort()).toEqual([a.id, b.id].sort());
+});
+
+test("poin kredit jebakan yang mencapai WIN_SCORE juga mengakhiri match", () => {
+  const { g, a, b } = setup();
+  a.score = CFG.WIN_SCORE - 1;
+  a.x = 1500;
+  b.x = 400;
+  a.y = b.y = CFG.FLOOR - CFG.PR;
+  b.lastHitBy = a.id;
+  b.lastHitT = CFG.CREDIT_T;
+  explodeAt(g, 400);
+  expect(g.winBy).toBe("score");
+  expect(g.winners).toEqual([a.id]);
+});

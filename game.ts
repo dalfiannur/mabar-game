@@ -23,7 +23,8 @@ export const CFG = {
   AIR_DRAG: 2.2,
   REST: 1.2, // >1: tabrakan "membal" lebih kuat dari fisika asli (arcade)
   MAX_V: 1400,
-  MATCH_T: 75,
+  MATCH_T: 180, // batas waktu cadangan (detik) bila tak ada yang mencapai WIN_SCORE
+  WIN_SCORE: 10, // pemenang: yang lebih dulu mengumpulkan 10 poin angpao
   COUNTDOWN: 3,
   MATCH_END: 10,
   RESPAWN: 2.2,
@@ -172,6 +173,7 @@ export class Game {
   elapsed = 0;
   timeLeft = CFG.MATCH_T;
   winners: string[] = [];
+  winBy: "score" | "time" | "wipe" | null = null;
   events: GameEvent[] = [];
   private seq = 0;
   private itemSeq = 0;
@@ -331,6 +333,7 @@ export class Game {
     });
     this.items = [];
     this.winners = [];
+    this.winBy = null;
     this.awards = [];
     this.elapsed = 0;
     this.timeLeft = CFG.MATCH_T;
@@ -346,6 +349,7 @@ export class Game {
     this.phase = "lobby";
     this.items = [];
     this.winners = [];
+    this.winBy = null;
     this.awards = [];
     this.elapsed = 0;
     this.timeLeft = CFG.MATCH_T;
@@ -372,7 +376,8 @@ export class Game {
     p.r = CFG.PR;
   }
 
-  private endMatch() {
+  private endMatch(reason: "score" | "time" | "wipe") {
+    this.winBy = reason;
     let max = 0;
     for (const p of this.players.values()) max = Math.max(max, p.score);
     this.winners = max > 0 ? [...this.players.values()].filter((p) => p.score === max).map((p) => p.id) : [];
@@ -480,7 +485,10 @@ export class Game {
     if (this.phase === "playing") {
       this.stepItems(dt);
       const anyoneLeft = [...this.players.values()].some((p) => p.connected && p.state !== "out");
-      if (this.timeLeft <= 0 || !anyoneLeft) this.endMatch();
+      const reached = [...this.players.values()].some((p) => p.score >= CFG.WIN_SCORE);
+      if (reached) this.endMatch("score");
+      else if (this.timeLeft <= 0) this.endMatch("time");
+      else if (!anyoneLeft) this.endMatch("wipe");
     } else if (this.phase === "matchEnd" && this.phaseT <= 0) {
       this.toLobby();
     }
@@ -762,7 +770,7 @@ export class Game {
 
   /** Data statis dunia; dikirim sekali ke layar. */
   world() {
-    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, plats: CFG.PLATS, matchT: CFG.MATCH_T, lives: CFG.LIVES, shios: SHIOS };
+    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, plats: CFG.PLATS, matchT: CFG.MATCH_T, lives: CFG.LIVES, win: CFG.WIN_SCORE, shios: SHIOS };
   }
 
   snapshot() {
@@ -771,6 +779,7 @@ export class Game {
       pt: r1(Math.max(0, this.phaseT)),
       tl: r1(Math.max(0, this.timeLeft)),
       mw: this.winners,
+      wb: this.winBy,
       aw: this.awards,
       host: this.hostId(),
       can: this.canStart(),
@@ -824,6 +833,7 @@ export class Game {
       n: this.connectedCount(),
       bots: [...this.players.values()].filter((q) => q.bot).length,
       tl: Math.ceil(Math.max(0, this.timeLeft)),
+      win: CFG.WIN_SCORE,
       host: this.hostId() === id,
       can: this.canStart(),
       mw: this.winners.includes(id),

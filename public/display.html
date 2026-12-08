@@ -10,7 +10,7 @@
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 
   #hud { position: fixed; top: 1.2vh; left: .6vw; right: .6vw; height: 9vh; display: flex; align-items: center; justify-content: center; gap: .5vw; pointer-events: none; }
-  .card { display: flex; align-items: center; gap: .8vh; padding: .8vh 1.1vh; border-radius: 1.4vh; background: rgba(8,12,28,.72); border: .3vh solid transparent; flex: 1 1 0; min-width: 0; max-width: 13vw; overflow: hidden; }
+  .card { position: relative; display: flex; align-items: center; gap: .8vh; padding: .8vh 1.1vh; border-radius: 1.4vh; background: rgba(8,12,28,.72); border: .3vh solid transparent; flex: 1 1 0; min-width: 0; max-width: 13vw; overflow: hidden; }
   .card.dim { opacity: .4; }
   .card.pw { border-color: #ffd60a; box-shadow: 0 0 2vh #ffd60a88; }
   .dot { width: 3.6vh; height: 3.6vh; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-size: 2.2vh; line-height: 1; }
@@ -18,8 +18,11 @@
   .nm { font-size: 2vh; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hp { font-size: 1.6vh; letter-spacing: 0; white-space: nowrap; }
   .sc { font-size: 3.8vh; font-weight: 900; padding-left: .4vh; font-variant-numeric: tabular-nums; flex: none; }
-  #timer { font-size: 6vh; font-weight: 900; min-width: 9vh; flex: none; text-align: center; font-variant-numeric: tabular-nums; text-shadow: 0 0 2vh rgba(0,0,0,.8); }
-  #timer.low { color: #ff4d6d; animation: b .5s infinite; }
+  #timer { flex: none; min-width: 10vh; text-align: center; text-shadow: 0 0 2vh rgba(0,0,0,.8); line-height: 1.05; }
+  #timer .tg { display: block; font-size: 5vh; font-weight: 900; }
+  #timer .tt { display: block; font-size: 2vh; opacity: .8; font-variant-numeric: tabular-nums; }
+  #timer.low .tt { color: #ff4d6d; opacity: 1; animation: b .5s infinite; }
+  .prog { position: absolute; left: 0; bottom: 0; height: .6vh; background: #ffd35a; transition: width .2s; }
 
   #lobby { position: fixed; left: 50%; top: 52%; transform: translate(-50%, -50%); width: 34vh; text-align: center; background: rgba(8,12,28,.88); border: .3vh solid rgba(255,255,255,.18); border-radius: 2.4vh; padding: 2.2vh; }
   #lobby h2 { margin: 0 0 1.2vh; font-size: 3.4vh; letter-spacing: .2vh; }
@@ -233,15 +236,15 @@ function ui() {
   const lobby = S.ph === "lobby";
   $("lobby").style.display = lobby ? "block" : "none";
   $("minijoin").style.display = lobby ? "none" : "block";
-  $("lobbyHint").textContent = S.pl.length < 2 ? "Butuh minimal 2 pemain" : "Tekan SPASI atau MULAI di HP host";
+  $("lobbyHint").textContent = `🎯 Kumpulkan ${world.win} angpao lebih dulu! ` + (S.pl.length < 2 ? "Butuh minimal 2 pemain." : "Tekan SPASI atau MULAI di HP host.");
 
   const cards = S.pl.map((p) => {
     const hearts = p.lv > 0 ? "❤".repeat(p.lv) + "🖤".repeat(LIVES - p.lv) : "💀";
     const dim = p.st === "out" || !p.cn;
-    return `<div class="card${dim ? " dim" : ""}${p.sz >= 1.25 ? " pw" : ""}"><span class="dot" style="background:${p.c}">${world.shios[p.sh].e}</span><span class="meta"><span class="nm">${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.sz !== 1 ? ` ${p.sz > 1 ? "⬆" : "⬇"}${p.sz}` : ""}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span></div>`;
+    return `<div class="card${dim ? " dim" : ""}${p.sz >= 1.25 ? " pw" : ""}"><span class="dot" style="background:${p.c}">${world.shios[p.sh].e}</span><span class="meta"><span class="nm">${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.sz !== 1 ? ` ${p.sz > 1 ? "⬆" : "⬇"}${p.sz}` : ""}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span><i class="prog" style="width:${Math.min(100, (p.sc / world.win) * 100)}%"></i></div>`;
   });
   const mid = cards.length >> 1;
-  const timer = lobby ? "" : S.ph === "countdown" ? "" : `<div id="timer" class="${S.tl <= 10 && S.ph === "playing" ? "low" : ""}">${Math.ceil(S.tl)}</div>`;
+  const timer = lobby ? "" : S.ph === "countdown" ? "" : `<div id="timer" class="${S.tl <= 10 && S.ph === "playing" ? "low" : ""}"><span class="tg">🎯 ${world.win}</span><span class="tt">⏱ ${Math.ceil(S.tl)}</span></div>`;
   const html = [...cards.slice(0, mid), timer, ...cards.slice(mid)].join("");
   if (html !== sig) { $("cards").innerHTML = html; sig = html; }
 
@@ -255,7 +258,8 @@ function ui() {
     b.style.display = "block";
     $("bt").textContent = w.length ? `🏆 ${w.map((p) => `${world.shios[p.sh].e} ${p.n}`).join(" & ")} JUARA!` : "Tidak ada pemenang";
     $("bt").style.color = w.length === 1 ? w[0].c : "#ffd60a";
-    $("bs").textContent = `Game baru dalam ${Math.ceil(S.pt)} dtk — SPASI / MULAI untuk main lagi`;
+    const why = S.wb === "score" ? `Lebih dulu mengumpulkan ${world.win} angpao!` : S.wb === "time" ? "Waktu habis — skor tertinggi menang." : "Semua tersingkir — skor tertinggi menang.";
+    $("bs").textContent = `${why} Game baru ${Math.ceil(S.pt)} dtk lagi — SPASI / MULAI untuk main lagi`;
     $("awards").innerHTML = S.aw.map((a) => {
       const p = known[a.i];
       return p ? `<div class="aw"><span class="e">${a.e}</span><span class="t">${a.t}</span><span class="n" style="color:${p.c}">${esc(p.n)}</span><span>${a.v}×</span></div>` : "";
