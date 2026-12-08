@@ -23,6 +23,6 @@ Pemain scan QR di layar (HP & PC satu Wi-Fi) → langsung jadi kontroler.
 
 ## Kontrol
 HP (landscape): geser kiri = gerak (tarik ke bawah = turun dari platform), tap kanan = loncat. Setelah scan, ketuk "KETUK UNTUK MULAI" untuk layar penuh + kunci landscape (iOS Safari tidak mendukung kunci; putar HP manual). Host (pemain pertama) menekan MULAI.
-Layar: Spasi mulai · B tambah bot · C hapus bot · R ke lobi · F fullscreen.
+Layar: Spasi mulai · B tambah bot · C hapus bot · R ke lobi · F fullscreen · M bisukan suara. Efek suara (tabrakan, ambil angpao, ledakan petasan) disintesis di browser; browser baru memutar audio setelah tombol/klik pertama di layar besar.
 
 `bun test` menjalankan tes logika game.

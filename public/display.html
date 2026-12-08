@@ -43,6 +43,7 @@
   #toast { position: fixed; left: 0; right: 0; top: 11vh; text-align: center; font-size: 4vh; font-weight: 900; pointer-events: none; opacity: 0; transition: opacity .25s; text-shadow: 0 0 2vh rgba(0,0,0,.95); }
   #keys { position: fixed; bottom: .6vh; left: 0; right: 0; text-align: center; font-size: 1.6vh; opacity: .45; }
   #off { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; font-size: 5vh; }
+  #snd { position: fixed; bottom: 4vh; left: 50%; transform: translateX(-50%); padding: 1vh 2.4vh; border-radius: 3vh; background: rgba(48,6,14,.9); border: .25vh solid #d4a017; color: #ffd35a; font-size: 2.2vh; font-weight: 700; pointer-events: none; animation: b 1.6s infinite; }
   @keyframes b { 50% { opacity: .35; } }
   /* tema Tahun Baru Imlek: merah & emas */
   .card { background: rgba(48,6,14,.8); border-color: rgba(255,207,74,.25); }
@@ -71,8 +72,9 @@
 <div id="count"></div>
 <div id="banner"><div class="big" id="bt"></div><div class="sub" id="bs"></div><div id="awards"></div><div id="sess"></div></div>
 <div id="toast"></div>
-<div id="keys">[SPASI] mulai · [B] tambah bot · [C] hapus bot · [R] ke lobi · [F] layar penuh</div>
+<div id="keys">[SPASI] mulai · [B] tambah bot · [C] hapus bot · [R] ke lobi · [F] layar penuh · [M] suara</div>
 <div id="off">Menghubungkan ke server…</div>
+<div id="snd">🔇 Tekan tombol apa saja untuk menyalakan suara</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -117,7 +119,81 @@ addEventListener("keydown", (e) => {
   else if (e.code === "KeyC") tx({ t: "clearBots" });
   else if (e.code === "KeyR") tx({ t: "reset" });
   else if (e.code === "KeyF") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if (e.code === "KeyM") { muted = !muted; toast(muted ? "🔇 Suara dimatikan" : "🔊 Suara menyala", "#fff"); }
 });
+
+// ---- suara (disintesis WebAudio, tanpa berkas) ----
+// Browser memblokir audio sebelum ada interaksi; tombol/klik pertama membukanya.
+let ac = null, master = null, noiseBuf = null, muted = false, lastBump = 0;
+
+function unlockAudio() {
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value = 0.6;
+    const limiter = ac.createDynamicsCompressor(); // cegah distorsi saat banyak suara menumpuk
+    master.connect(limiter); limiter.connect(ac.destination);
+    noiseBuf = makeNoise(ac);
+  }
+  if (ac.state !== "running") ac.resume().then(() => { $("snd").style.display = ac.state === "running" ? "none" : "block"; });
+  else $("snd").style.display = "none";
+}
+addEventListener("keydown", unlockAudio);
+addEventListener("pointerdown", unlockAudio);
+
+function makeNoise(c) {
+  const b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return b;
+}
+function gainEnv(c, out, t, peak, attack, decay) {
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+  g.connect(out);
+  return g;
+}
+function tone(c, out, t, type, f0, f1, peak, dur) {
+  const o = c.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  o.connect(gainEnv(c, out, t, peak, 0.005, dur));
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function noise(c, out, t, nb, filter, f0, f1, peak, dur) {
+  const s = c.createBufferSource(), f = c.createBiquadFilter();
+  s.buffer = nb; f.type = filter;
+  f.frequency.setValueAtTime(f0, t);
+  f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  s.connect(f); f.connect(gainEnv(c, out, t, peak, 0.003, dur));
+  s.start(t); s.stop(t + dur + 0.05);
+}
+const SFX = {
+  // tabrakan: "buk" rendah + klik; makin keras makin kuat
+  bump(c, out, t, nb, p) {
+    const k = Math.min(1, Math.max(0.25, p / 600));
+    tone(c, out, t, "sine", 170, 55, 0.9 * k, 0.14);
+    noise(c, out, t, nb, "bandpass", 1200, 300, 0.5 * k, 0.06);
+  },
+  // angpao: dua nada naik; emas: tiga nada + kilau
+  grab(c, out, t, nb, value) {
+    const notes = value > 1 ? [988, 1319, 1976] : [880, 1320];
+    notes.forEach((f, i) => tone(c, out, t + i * 0.07, "triangle", f, f, 0.5, 0.16));
+    if (value > 1) noise(c, out, t + 0.14, nb, "highpass", 6000, 9000, 0.15, 0.25);
+  },
+  // petasan: ledakan + gema rendah + letupan kecil bersahutan
+  boom(c, out, t, nb) {
+    noise(c, out, t, nb, "lowpass", 2400, 90, 0.7, 0.7);
+    tone(c, out, t, "sine", 110, 28, 0.7, 0.6);
+    for (let i = 0; i < 6; i++) noise(c, out, t + 0.05 + Math.random() * 0.45, nb, "bandpass", 2500 + Math.random() * 3000, 1200, 0.25, 0.04);
+  },
+};
+function play(name, arg) {
+  if (muted || !ac || ac.state !== "running") return;
+  if (name === "bump") { const n = performance.now(); if (n - lastBump < 70) return; lastBump = n; } // cegah tumpukan saat banyak tabrakan
+  SFX[name](ac, master, ac.currentTime, noiseBuf, arg);
+}
 
 // ---- efek ----
 function burst(x, y, color, n, speed, up = 0) {
@@ -129,16 +205,16 @@ function burst(x, y, color, n, speed, up = 0) {
 function onEvent(ev) {
   const who = known[ev.ids[0]];
   const col = who ? who.c : "#fff";
-  if (ev.k === "bump") { burst(ev.x, ev.y, "#fff", 8, 160 + ev.p * 0.3); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#fff", r: 20 }); shake = Math.max(shake, Math.min(12, ev.p / 70)); }
+  if (ev.k === "bump") { play("bump", ev.p); burst(ev.x, ev.y, "#fff", 8, 160 + ev.p * 0.3); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#fff", r: 20 }); shake = Math.max(shake, Math.min(12, ev.p / 70)); }
   else if (ev.k === "jump") burst(ev.x, ev.y, "rgba(255,255,255,.8)", 5, 110);
-  else if (ev.k === "grab") { burst(ev.x, ev.y, ev.p > 1 ? "#ffd60a" : "#ff6b6b", 22, 300, 120); pops.push({ x: ev.x, y: ev.y - 30, t: 0, text: "+" + ev.p, c: ev.p > 1 ? "#ffd60a" : "#fff" }); rings.push({ x: ev.x, y: ev.y, t: 0, c: col, r: 30 }); }
+  else if (ev.k === "grab") { play("grab", ev.p); burst(ev.x, ev.y, ev.p > 1 ? "#ffd60a" : "#ff6b6b", 22, 300, 120); pops.push({ x: ev.x, y: ev.y - 30, t: 0, text: "+" + ev.p, c: ev.p > 1 ? "#ffd60a" : "#fff" }); rings.push({ x: ev.x, y: ev.y, t: 0, c: col, r: 30 }); }
   else if (ev.k === "die") { burst(ev.x, ev.y, col, 30, 380, 100); burst(ev.x, ev.y, "#ff9f1c", 14, 300); shake = Math.max(shake, 14); pops.push({ x: ev.x, y: ev.y - 40, t: 0, text: ev.p ? "-❤ -🧧" : "-❤", c: "#ff4d6d" }); }
   else if (ev.k === "trap") {
     const atk = known[ev.ids[0]], vic = known[ev.ids[1]];
     if (atk && vic) toast(`🪤 ${atk.n} menjebak ${vic.n}! +${ev.p}`, atk.c);
     pops.push({ x: ev.x, y: ev.y - 90, t: 0, text: "🪤 +" + ev.p, c: atk ? atk.c : "#fff" });
   }
-  else if (ev.k === "boom") { burst(ev.x, ev.y, "#ff9f1c", 40, 520); burst(ev.x, ev.y, "#ffd60a", 25, 380); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#ff9f1c", r: 60, big: true }); shake = Math.max(shake, 20); }
+  else if (ev.k === "boom") { play("boom"); burst(ev.x, ev.y, "#ff9f1c", 40, 520); burst(ev.x, ev.y, "#ffd60a", 25, 380); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#ff9f1c", r: 60, big: true }); shake = Math.max(shake, 20); }
   else if (ev.k === "match") for (let i = 0; i < 6; i++) setTimeout(() => burst(Math.random() * 1600, 200 + Math.random() * 300, ["#ffd35a", "#ff4d4d", "#ff9f1c", "#fff1b8"][i % 4], 40, 420, 150), i * 220);
 }
 
