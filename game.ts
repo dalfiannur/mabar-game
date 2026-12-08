@@ -24,7 +24,8 @@ export const CFG = {
   REST: 1.2, // >1: tabrakan "membal" lebih kuat dari fisika asli (arcade)
   MAX_V: 1400,
   MATCH_T: 180, // batas waktu cadangan (detik) bila tak ada yang mencapai WIN_SCORE
-  WIN_SCORE: 10, // pemenang: yang lebih dulu mengumpulkan 10 poin angpao
+  WIN_SCORE: 10, // target awal: yang lebih dulu mengumpulkan 10 poin angpao
+  TARGETS: [5, 10, 15], // pilihan target di layar
   COUNTDOWN: 3,
   MATCH_END: 10,
   RESPAWN: 2.2,
@@ -174,6 +175,12 @@ export class Game {
   timeLeft = CFG.MATCH_T;
   winners: string[] = [];
   winBy: "score" | "time" | "wipe" | null = null;
+  winScore: number = CFG.WIN_SCORE; // target aktif (dipilih di layar saat lobi / antar match)
+  setTarget(n: number): boolean {
+    if (!this.idle || !CFG.TARGETS.includes(n)) return false;
+    this.winScore = n;
+    return true;
+  }
   events: GameEvent[] = [];
   private seq = 0;
   private itemSeq = 0;
@@ -485,7 +492,7 @@ export class Game {
     if (this.phase === "playing") {
       this.stepItems(dt);
       const anyoneLeft = [...this.players.values()].some((p) => p.connected && p.state !== "out");
-      const reached = [...this.players.values()].some((p) => p.score >= CFG.WIN_SCORE);
+      const reached = [...this.players.values()].some((p) => p.score >= this.winScore);
       if (reached) this.endMatch("score");
       else if (this.timeLeft <= 0) this.endMatch("time");
       else if (!anyoneLeft) this.endMatch("wipe");
@@ -770,7 +777,7 @@ export class Game {
 
   /** Data statis dunia; dikirim sekali ke layar. */
   world() {
-    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, plats: CFG.PLATS, matchT: CFG.MATCH_T, lives: CFG.LIVES, win: CFG.WIN_SCORE, shios: SHIOS };
+    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, plats: CFG.PLATS, matchT: CFG.MATCH_T, lives: CFG.LIVES, shios: SHIOS };
   }
 
   snapshot() {
@@ -780,6 +787,7 @@ export class Game {
       tl: r1(Math.max(0, this.timeLeft)),
       mw: this.winners,
       wb: this.winBy,
+      win: this.winScore,
       aw: this.awards,
       host: this.hostId(),
       can: this.canStart(),
@@ -833,7 +841,7 @@ export class Game {
       n: this.connectedCount(),
       bots: [...this.players.values()].filter((q) => q.bot).length,
       tl: Math.ceil(Math.max(0, this.timeLeft)),
-      win: CFG.WIN_SCORE,
+      win: this.winScore,
       host: this.hostId() === id,
       can: this.canStart(),
       mw: this.winners.includes(id),

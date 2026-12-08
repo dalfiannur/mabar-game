@@ -133,6 +133,9 @@ const server = Bun.serve<WsData>({
         case "clearBots":
           if ((isDisplay || (d.pid && game.hostId() === d.pid)) && game.idle) game.clearBots();
           break;
+        case "target":
+          if (isDisplay) game.setTarget(Number(m.n));
+          break;
         case "reset":
           if (isDisplay) game.toLobby();
           break;

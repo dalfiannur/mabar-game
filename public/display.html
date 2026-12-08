@@ -24,9 +24,9 @@
   #timer.low .tt { color: #ff4d6d; opacity: 1; animation: b .5s infinite; }
   .prog { position: absolute; left: 0; bottom: 0; height: .6vh; background: #ffd35a; transition: width .2s; }
 
-  #lobby { position: fixed; left: 50%; top: 52%; transform: translate(-50%, -50%); width: 34vh; text-align: center; background: rgba(8,12,28,.88); border: .3vh solid rgba(255,255,255,.18); border-radius: 2.4vh; padding: 2.2vh; }
+  #lobby { position: fixed; left: 50%; top: 49%; transform: translate(-50%, -50%); width: 34vh; text-align: center; background: rgba(8,12,28,.88); border: .3vh solid rgba(255,255,255,.18); border-radius: 2.4vh; padding: 2.2vh; }
   #lobby h2 { margin: 0 0 1.2vh; font-size: 3.4vh; letter-spacing: .2vh; }
-  #lobby img { width: 100%; aspect-ratio: 1; border-radius: 1.4vh; background: #fff; display: block; }
+  #lobby img { width: 82%; margin: 0 auto; aspect-ratio: 1; border-radius: 1.4vh; background: #fff; display: block; }
   #lobby .how { margin-top: 1.2vh; font-size: 2.3vh; opacity: .95; }
   #lobby .url { margin-top: .8vh; font-size: 2vh; opacity: .65; word-break: break-all; }
   #lobby .hint { margin-top: 1.2vh; font-size: 2.3vh; color: #80ed99; font-weight: 700; }
@@ -46,7 +46,12 @@
   #toast { position: fixed; left: 0; right: 0; top: 11vh; text-align: center; font-size: 4vh; font-weight: 900; pointer-events: none; opacity: 0; transition: opacity .25s; text-shadow: 0 0 2vh rgba(0,0,0,.95); }
   #keys { position: fixed; bottom: .6vh; left: 0; right: 0; text-align: center; font-size: 1.6vh; opacity: .45; }
   #off { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; font-size: 5vh; }
-  #snd { position: fixed; bottom: 4vh; left: 50%; transform: translateX(-50%); padding: 1vh 2.4vh; border-radius: 3vh; background: rgba(48,6,14,.9); border: .25vh solid #d4a017; color: #ffd35a; font-size: 2.2vh; font-weight: 700; pointer-events: none; animation: b 1.6s infinite; }
+  #snd { position: fixed; bottom: 4vh; right: 2vw; padding: 1vh 2.4vh; border-radius: 3vh; background: rgba(48,6,14,.9); border: .25vh solid #d4a017; color: #ffd35a; font-size: 2.2vh; font-weight: 700; pointer-events: none; animation: b 1.6s infinite; }
+  #target { position: fixed; bottom: 4.5vh; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 1.2vh; padding: 1vh 2vh; border-radius: 3vh; background: rgba(48,6,14,.92); border: .25vh solid #d4a017; font-size: 2.4vh; font-weight: 700; color: #ffd35a; }
+  #target button { cursor: pointer; font: inherit; font-weight: 900; min-width: 6vh; padding: .6vh 1.4vh; border-radius: 1.6vh; border: .25vh solid #d4a017; background: transparent; color: #ffd35a; }
+  #target button:hover { background: rgba(255,211,90,.25); }
+  #target button.on, #target button.on:hover { background: #ffd35a; color: #3a0a14; }
+  #target small { opacity: .65; font-size: 1.6vh; font-weight: 400; }
   @keyframes b { 50% { opacity: .35; } }
   /* tema Tahun Baru Imlek: merah & emas */
   .card { background: rgba(48,6,14,.8); border-color: rgba(255,207,74,.25); }
@@ -75,7 +80,8 @@
 <div id="count"></div>
 <div id="banner"><div class="big" id="bt"></div><div class="sub" id="bs"></div><div id="awards"></div><div id="sess"></div></div>
 <div id="toast"></div>
-<div id="keys">[SPASI] mulai · [B] tambah bot · [C] hapus bot · [R] ke lobi · [F] layar penuh · [M] suara</div>
+<div id="keys">[SPASI] mulai · [1/2/3] target 5/10/15 · [B] tambah bot · [C] hapus bot · [R] ke lobi · [F] layar penuh · [M] suara</div>
+<div id="target"><span>🎯 Target angpao</span><button data-n="5">5</button><button data-n="10">10</button><button data-n="15">15</button></div>
 <div id="off">Menghubungkan ke server…</div>
 <div id="snd">🔇 Tekan tombol apa saja untuk menyalakan suara</div>
 
@@ -123,6 +129,12 @@ addEventListener("keydown", (e) => {
   else if (e.code === "KeyR") tx({ t: "reset" });
   else if (e.code === "KeyF") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   else if (e.code === "KeyM") { muted = !muted; toast(muted ? "🔇 Suara dimatikan" : "🔊 Suara menyala", "#fff"); }
+  else if (TARGET_KEYS[e.code]) tx({ t: "target", n: TARGET_KEYS[e.code] });
+});
+const TARGET_KEYS = { Digit1: 5, Digit2: 10, Digit3: 15, Numpad1: 5, Numpad2: 10, Numpad3: 15 };
+$("target").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b) tx({ t: "target", n: Number(b.dataset.n) });
 });
 
 // ---- suara (disintesis WebAudio, tanpa berkas) ----
@@ -236,15 +248,18 @@ function ui() {
   const lobby = S.ph === "lobby";
   $("lobby").style.display = lobby ? "block" : "none";
   $("minijoin").style.display = lobby ? "none" : "block";
-  $("lobbyHint").textContent = `🎯 Kumpulkan ${world.win} angpao lebih dulu! ` + (S.pl.length < 2 ? "Butuh minimal 2 pemain." : "Tekan SPASI atau MULAI di HP host.");
+  $("lobbyHint").textContent = `🎯 Kumpulkan ${S.win} angpao lebih dulu! ` + (S.pl.length < 2 ? "Butuh minimal 2 pemain." : "Tekan SPASI atau MULAI di HP host.");
+  const idle = S.ph === "lobby" || S.ph === "matchEnd";
+  $("target").style.display = idle ? "flex" : "none";
+  for (const b of $("target").querySelectorAll("button")) b.classList.toggle("on", Number(b.dataset.n) === S.win);
 
   const cards = S.pl.map((p) => {
     const hearts = p.lv > 0 ? "❤".repeat(p.lv) + "🖤".repeat(LIVES - p.lv) : "💀";
     const dim = p.st === "out" || !p.cn;
-    return `<div class="card${dim ? " dim" : ""}${p.sz >= 1.25 ? " pw" : ""}"><span class="dot" style="background:${p.c}">${world.shios[p.sh].e}</span><span class="meta"><span class="nm">${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.sz !== 1 ? ` ${p.sz > 1 ? "⬆" : "⬇"}${p.sz}` : ""}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span><i class="prog" style="width:${Math.min(100, (p.sc / world.win) * 100)}%"></i></div>`;
+    return `<div class="card${dim ? " dim" : ""}${p.sz >= 1.25 ? " pw" : ""}"><span class="dot" style="background:${p.c}">${world.shios[p.sh].e}</span><span class="meta"><span class="nm">${p.b ? "🤖 " : ""}${esc(p.n)}</span><span class="hp">${hearts}${p.sz !== 1 ? ` ${p.sz > 1 ? "⬆" : "⬇"}${p.sz}` : ""}${p.wn ? ` 🏆${p.wn}` : ""}</span></span><span class="sc">${p.sc}</span><i class="prog" style="width:${Math.min(100, (p.sc / S.win) * 100)}%"></i></div>`;
   });
   const mid = cards.length >> 1;
-  const timer = lobby ? "" : S.ph === "countdown" ? "" : `<div id="timer" class="${S.tl <= 10 && S.ph === "playing" ? "low" : ""}"><span class="tg">🎯 ${world.win}</span><span class="tt">⏱ ${Math.ceil(S.tl)}</span></div>`;
+  const timer = lobby ? "" : S.ph === "countdown" ? "" : `<div id="timer" class="${S.tl <= 10 && S.ph === "playing" ? "low" : ""}"><span class="tg">🎯 ${S.win}</span><span class="tt">⏱ ${Math.ceil(S.tl)}</span></div>`;
   const html = [...cards.slice(0, mid), timer, ...cards.slice(mid)].join("");
   if (html !== sig) { $("cards").innerHTML = html; sig = html; }
 
@@ -258,7 +273,7 @@ function ui() {
     b.style.display = "block";
     $("bt").textContent = w.length ? `🏆 ${w.map((p) => `${world.shios[p.sh].e} ${p.n}`).join(" & ")} JUARA!` : "Tidak ada pemenang";
     $("bt").style.color = w.length === 1 ? w[0].c : "#ffd60a";
-    const why = S.wb === "score" ? `Lebih dulu mengumpulkan ${world.win} angpao!` : S.wb === "time" ? "Waktu habis — skor tertinggi menang." : "Semua tersingkir — skor tertinggi menang.";
+    const why = S.wb === "score" ? `Lebih dulu mengumpulkan ${S.win} angpao!` : S.wb === "time" ? "Waktu habis — skor tertinggi menang." : "Semua tersingkir — skor tertinggi menang.";
     $("bs").textContent = `${why} Game baru ${Math.ceil(S.pt)} dtk lagi — SPASI / MULAI untuk main lagi`;
     $("awards").innerHTML = S.aw.map((a) => {
       const p = known[a.i];

@@ -434,3 +434,57 @@ test("poin kredit jebakan yang mencapai WIN_SCORE juga mengakhiri match", () => 
   expect(g.winBy).toBe("score");
   expect(g.winners).toEqual([a.id]);
 });
+
+test("target angpao bisa dipilih 5/10/15 hanya saat lobi/akhir match", () => {
+  const g = new Game();
+  g.join("token-aaaaaaaa", "A");
+  g.addBot();
+  expect(g.winScore).toBe(10);
+  expect(g.setTarget(5)).toBe(true);
+  expect(g.winScore).toBe(5);
+  expect(g.setTarget(7)).toBe(false); // bukan pilihan
+  expect(g.winScore).toBe(5);
+  g.start();
+  expect(g.setTarget(15)).toBe(false); // match berjalan
+  expect(g.winScore).toBe(5);
+});
+
+test("match selesai tepat di target yang dipilih (5 / 10 / 15)", () => {
+  const finishAt = (target: number, startScore: number) => {
+    const g = new Game();
+    const a = g.join("token-aaaaaaaa", "A")!;
+    g.join("token-bbbbbbbb", "B");
+    g.setTarget(target);
+    g.start();
+    run(g, CFG.COUNTDOWN + 0.1);
+    g.items = [];
+    g.envT = 1e9;
+    g.bombT = 1e9;
+    a.x = 400;
+    a.y = CFG.FLOOR - CFG.PR;
+    a.score = startScore;
+    g.items.push({ id: 1, k: "env", x: a.x, y: a.y, vy: 0, landed: true, t: 5 });
+    run(g, 0.05);
+    return g.winBy;
+  };
+  expect(finishAt(5, 4)).toBe("score"); // 4 + 1 = 5
+  expect(finishAt(5, 3)).toBeNull(); // 4 < 5
+  expect(finishAt(10, 9)).toBe("score");
+  expect(finishAt(15, 9)).toBeNull(); // 10 < 15: belum selesai
+  expect(finishAt(15, 14)).toBe("score");
+});
+
+test("target yang dipilih bertahan antar match", () => {
+  const g = new Game();
+  const a = g.join("token-aaaaaaaa", "A")!;
+  g.join("token-bbbbbbbb", "B");
+  g.setTarget(15);
+  g.start();
+  run(g, CFG.COUNTDOWN + 0.1);
+  a.score = 15;
+  run(g, 0.05);
+  expect(g.phase).toBe("matchEnd");
+  run(g, CFG.MATCH_END + 0.1);
+  expect(g.phase).toBe("lobby");
+  expect(g.winScore).toBe(15);
+});
