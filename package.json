@@ -1,0 +1,13 @@
+{
+  "name": "mabar-game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun server.ts",
+    "dev": "bun --hot server.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
+}

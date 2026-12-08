@@ -1,0 +1,705 @@
+// "Rebut Amplop": tampak samping, gravitasi, loncat, tabrakan memantul.
+// Amplop jatuh dari atas; pemain berebut sambil menghindari jebakan (duri lantai & bom)
+// atau mendorong lawan ke arah jebakan. Murni logika (tanpa I/O).
+
+export interface Platform {
+  x1: number;
+  x2: number;
+  y: number;
+}
+export interface SpikeSlot {
+  x: number; // pusat
+  w: number; // lebar
+  off: number; // offset fase (detik)
+}
+
+export const CFG = {
+  W: 1600,
+  H: 900,
+  FLOOR: 820,
+  PR: 30, // radius pemain
+  G: 2300,
+  JUMP_V: 980,
+  JUMP2_V: 900,
+  GROUND_ACCEL: 2200,
+  AIR_ACCEL: 1300,
+  GROUND_DRAG: 4,
+  STOP_DRAG: 7,
+  AIR_DRAG: 2.2,
+  REST: 1.2, // >1: tabrakan "membal" lebih kuat dari fisika asli (arcade)
+  MAX_V: 1400,
+  MATCH_T: 75,
+  COUNTDOWN: 3,
+  MATCH_END: 10,
+  RESPAWN: 2.2,
+  INVULN: 1.6,
+  MAX_PLAYERS: 8,
+  LIVES: 3,
+  POWER_T: 4, // detik kekuatan setelah ambil amplop biasa
+  GOLD_POWER_T: 6,
+  POWER_MASS: 2.2, // massa efektif saat berkekuatan: sulit didorong, mendorong lebih jauh
+  POWER_VN: 320, // dorongan minimum saat menabrak lawan
+  MIN_PLAYERS: 2,
+  ENV_R: 26,
+  ENV_V: 300,
+  ENV_LIFE: 6,
+  ENV_MAX: 3,
+  GOLD_CHANCE: 0.15,
+  BOMB_V: 380,
+  BOMB_R: 20,
+  BOMB_FUSE: 1.2,
+  BOMB_KILL: 130,
+  BOMB_PUSH: 300,
+  BOMB_MAX: 2,
+  SPIKE_H: 45,
+  SPIKE_SAFE: 2,
+  SPIKE_WARN: 0.8,
+  SPIKE_ARMED: 1.4,
+  PLATS: [
+    { x1: 200, x2: 520, y: 640 },
+    { x1: 1080, x2: 1400, y: 640 },
+    { x1: 640, x2: 960, y: 470 },
+  ] satisfies Platform[],
+  SLOTS: [
+    { x: 330, w: 220, off: 0 },
+    { x: 800, w: 220, off: 1.4 },
+    { x: 1270, w: 220, off: 2.8 },
+  ] satisfies SpikeSlot[],
+};
+
+const SPIKE_CYCLE = CFG.SPIKE_SAFE + CFG.SPIKE_WARN + CFG.SPIKE_ARMED;
+
+export type Phase = "lobby" | "countdown" | "playing" | "matchEnd";
+export type PState = "alive" | "dead" | "out";
+export type ItemKind = "env" | "gold" | "bomb";
+
+export interface Player {
+  id: string; // id publik (aman dikirim ke layar)
+  token: string; // rahasia milik HP; dipakai untuk reconnect
+  name: string;
+  color: string;
+  bot: boolean;
+  connected: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  pb: number; // posisi bawah sebelum integrasi (untuk deteksi mendarat di platform)
+  ix: number;
+  iy: number;
+  jumpBuf: number;
+  jumps: number;
+  grounded: boolean;
+  state: PState;
+  respawnT: number;
+  inv: number;
+  score: number;
+  lives: number;
+  power: number; // sisa detik kekuatan dorong
+}
+
+export interface Item {
+  id: number;
+  k: ItemKind;
+  x: number;
+  y: number;
+  vy: number;
+  landed: boolean;
+  t: number; // amplop: sisa umur setelah mendarat; bom: sisa sumbu setelah mendarat
+}
+
+export interface GameEvent {
+  k: "bump" | "jump" | "grab" | "die" | "boom" | "match";
+  x: number;
+  y: number;
+  p: number; // bump: kecepatan; grab: nilai; die: 0 duri / 1 bom
+  ids: string[];
+}
+
+const COLORS = ["#ff4d6d", "#4cc9f0", "#ffd60a", "#80ed99", "#b388ff", "#ff9f1c", "#f72585", "#2ec4b6"];
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+export class Game {
+  players = new Map<string, Player>();
+  items: Item[] = [];
+  phase: Phase = "lobby";
+  phaseT = 0;
+  elapsed = 0;
+  timeLeft = CFG.MATCH_T;
+  winners: string[] = [];
+  events: GameEvent[] = [];
+  private seq = 0;
+  private itemSeq = 0;
+  envT = 0; // hitung mundur spawn amplop (publik agar tes bisa menahan spawn acak)
+  bombT = 0;
+
+  connectedCount() {
+    let n = 0;
+    for (const p of this.players.values()) if (p.connected) n++;
+    return n;
+  }
+
+  hostId(): string | null {
+    for (const p of this.players.values()) if (!p.bot && p.connected) return p.id;
+    return null;
+  }
+
+  canStart() {
+    return (this.phase === "lobby" || this.phase === "matchEnd") && this.connectedCount() >= CFG.MIN_PLAYERS;
+  }
+
+  /** 0 aman, 1 peringatan, 2 duri keluar (mematikan). */
+  spikeState(i: number): 0 | 1 | 2 {
+    if (this.phase !== "playing") return 0;
+    const t = (this.elapsed + CFG.SLOTS[i].off) % SPIKE_CYCLE;
+    if (t < CFG.SPIKE_SAFE) return 0;
+    return t < CFG.SPIKE_SAFE + CFG.SPIKE_WARN ? 1 : 2;
+  }
+
+  // ---- join / leave ----
+
+  /** Masuk atau reconnect memakai token. Return null jika penuh. */
+  join(token: string, name: string): Player | null {
+    for (const p of this.players.values()) {
+      if (p.token === token) {
+        p.connected = true;
+        p.name = name;
+        return p;
+      }
+    }
+    if (this.players.size >= CFG.MAX_PLAYERS) return null;
+    return this.create(token, name, false);
+  }
+
+  addBot(): Player | null {
+    if (this.players.size >= CFG.MAX_PLAYERS) return null;
+    return this.create("bot-" + ++this.seq, "Bot " + this.seq, true);
+  }
+
+  clearBots() {
+    for (const [id, p] of this.players) if (p.bot) this.players.delete(id);
+  }
+
+  private create(token: string, name: string, bot: boolean): Player {
+    const used = new Set([...this.players.values()].map((p) => p.color));
+    const p: Player = {
+      id: "p" + ++this.seq,
+      token,
+      name,
+      color: COLORS.find((c) => !used.has(c)) ?? COLORS[0],
+      bot,
+      connected: true,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      pb: 0,
+      ix: 0,
+      iy: 0,
+      jumpBuf: 0,
+      jumps: 2,
+      grounded: false,
+      state: "alive",
+      respawnT: 0,
+      inv: 0,
+      score: 0,
+      lives: CFG.LIVES,
+      power: 0,
+    };
+    this.players.set(p.id, p);
+    this.place(p, rand(120, CFG.W - 120));
+    return p;
+  }
+
+  disconnect(id: string) {
+    const p = this.players.get(id);
+    if (!p) return;
+    p.ix = p.iy = 0;
+    p.jumpBuf = 0;
+    if (this.phase === "lobby" || this.phase === "matchEnd") this.players.delete(id);
+    else p.connected = false;
+
+    let humans = 0;
+    for (const q of this.players.values()) if (!q.bot && q.connected) humans++;
+    if (humans === 0) {
+      this.clearBots();
+      this.toLobby();
+    }
+  }
+
+  // ---- input ----
+
+  setInput(id: string, x: number, y: number) {
+    const p = this.players.get(id);
+    if (!p || p.bot || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const l = Math.hypot(x, y);
+    if (l > 1) {
+      x /= l;
+      y /= l;
+    }
+    p.ix = x;
+    p.iy = y;
+  }
+
+  jump(id: string) {
+    const p = this.players.get(id);
+    if (p && !p.bot) p.jumpBuf = 0.12;
+  }
+
+  start(): boolean {
+    if (!this.canStart()) return false;
+    for (const [id, p] of this.players) if (!p.connected) this.players.delete(id);
+    const list = [...this.players.values()];
+    list.forEach((p, i) => {
+      p.score = 0;
+      p.lives = CFG.LIVES;
+      this.place(p, (CFG.W * (i + 1)) / (list.length + 1));
+    });
+    this.items = [];
+    this.winners = [];
+    this.elapsed = 0;
+    this.timeLeft = CFG.MATCH_T;
+    this.envT = 1;
+    this.bombT = 6;
+    this.phase = "countdown";
+    this.phaseT = CFG.COUNTDOWN;
+    return true;
+  }
+
+  toLobby() {
+    for (const [id, p] of this.players) if (!p.connected) this.players.delete(id);
+    this.phase = "lobby";
+    this.items = [];
+    this.winners = [];
+    this.elapsed = 0;
+    this.timeLeft = CFG.MATCH_T;
+    for (const p of this.players.values()) {
+      p.score = 0;
+      p.lives = CFG.LIVES;
+      this.place(p, rand(120, CFG.W - 120));
+    }
+  }
+
+  private place(p: Player, x: number) {
+    p.x = x;
+    p.y = CFG.FLOOR - CFG.PR;
+    p.vx = p.vy = p.ix = p.iy = 0;
+    p.jumpBuf = 0;
+    p.jumps = 2;
+    p.grounded = true;
+    p.state = "alive";
+    p.inv = 0;
+    p.power = 0;
+  }
+
+  private endMatch() {
+    let max = 0;
+    for (const p of this.players.values()) max = Math.max(max, p.score);
+    this.winners = max > 0 ? [...this.players.values()].filter((p) => p.score === max).map((p) => p.id) : [];
+    this.items = [];
+    this.phase = "matchEnd";
+    this.phaseT = CFG.MATCH_END;
+    for (const p of this.players.values()) {
+      if (p.state !== "alive") this.place(p, rand(120, CFG.W - 120));
+      p.inv = 0;
+    }
+    this.events.push({ k: "match", x: CFG.W / 2, y: CFG.H / 2, p: 0, ids: this.winners });
+  }
+
+  private kill(p: Player, kind: 0 | 1) {
+    if (p.state !== "alive" || p.inv > 0) return;
+    p.lives--;
+    p.power = 0;
+    p.state = p.lives > 0 ? "dead" : "out";
+    p.respawnT = CFG.RESPAWN;
+    this.events.push({ k: "die", x: p.x, y: p.y, p: kind, ids: [p.id] });
+  }
+
+  private respawn(p: Player) {
+    p.state = "alive";
+    p.x = rand(120, CFG.W - 120);
+    p.y = CFG.PR;
+    p.vx = p.vy = p.ix = p.iy = 0;
+    p.jumps = 2;
+    p.grounded = false;
+    p.inv = CFG.INVULN;
+  }
+
+  // ---- simulasi ----
+
+  tick(dt: number) {
+    this.botThink();
+
+    if (this.phase === "countdown") {
+      this.phaseT -= dt;
+      if (this.phaseT <= 0) this.phase = "playing";
+    } else if (this.phase === "playing") {
+      this.elapsed += dt;
+      this.timeLeft -= dt;
+      this.spawnItems(dt);
+    } else if (this.phase === "matchEnd") {
+      this.phaseT -= dt;
+    }
+
+    this.stepPlayers(dt);
+
+    if (this.phase === "playing") {
+      this.stepItems(dt);
+      this.checkSpikes();
+      const anyoneLeft = [...this.players.values()].some((p) => p.connected && p.state !== "out");
+      if (this.timeLeft <= 0 || !anyoneLeft) this.endMatch();
+    } else if (this.phase === "matchEnd" && this.phaseT <= 0) {
+      this.toLobby();
+    }
+  }
+
+  private stepPlayers(dt: number) {
+    const live: Player[] = [];
+    for (const p of this.players.values()) {
+      if (!p.connected) continue;
+      if (p.state === "out") continue;
+      if (p.state === "dead") {
+        p.respawnT -= dt;
+        if (p.respawnT <= 0) this.respawn(p);
+        continue;
+      }
+      p.inv = Math.max(0, p.inv - dt);
+      p.power = Math.max(0, p.power - dt);
+      p.pb = p.y + CFG.PR;
+      p.vx += p.ix * (p.grounded ? CFG.GROUND_ACCEL : CFG.AIR_ACCEL) * dt;
+      const drag = p.grounded ? (Math.abs(p.ix) < 0.05 ? CFG.STOP_DRAG : CFG.GROUND_DRAG) : CFG.AIR_DRAG;
+      p.vx *= Math.exp(-drag * dt);
+
+      p.jumpBuf = Math.max(0, p.jumpBuf - dt);
+      if (p.jumpBuf > 0 && p.jumps > 0) {
+        p.vy = p.jumps === 2 ? -CFG.JUMP_V : -CFG.JUMP2_V;
+        p.jumps--;
+        p.jumpBuf = 0;
+        this.events.push({ k: "jump", x: p.x, y: p.y + CFG.PR, p: 0, ids: [p.id] });
+      }
+      p.vy += CFG.G * dt;
+      p.vx = Math.max(-CFG.MAX_V, Math.min(CFG.MAX_V, p.vx));
+      p.vy = Math.max(-CFG.MAX_V, Math.min(CFG.MAX_V, p.vy));
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.grounded = false;
+      live.push(p);
+    }
+
+    // tabrakan antar pemain: memantul, bisa menumpuk di kepala lawan
+    for (let i = 0; i < live.length; i++) {
+      for (let j = i + 1; j < live.length; j++) {
+        const a = live[i],
+          b = live[j];
+        let dx = b.x - a.x,
+          dy = b.y - a.y;
+        let d = Math.hypot(dx, dy);
+        if (d >= CFG.PR * 2) continue;
+        if (d < 1e-6) {
+          dx = Math.random() - 0.5;
+          dy = -0.1;
+          d = Math.hypot(dx, dy);
+        }
+        dx /= d;
+        dy /= d;
+        const ma = a.power > 0 ? CFG.POWER_MASS : 1;
+        const mb = b.power > 0 ? CFG.POWER_MASS : 1;
+        const overlap = CFG.PR * 2 - d;
+        const sa = (overlap * mb) / (ma + mb);
+        const sb = (overlap * ma) / (ma + mb);
+        a.x -= dx * sa;
+        a.y -= dy * sa;
+        b.x += dx * sb;
+        b.y += dy * sb;
+        // injak kepala: pemain di atas dapat lompatan lagi
+        if (dy > 0.6) a.jumps = 2;
+        else if (dy < -0.6) b.jumps = 2;
+        const vn = (a.vx - b.vx) * dx + (a.vy - b.vy) * dy;
+        if (vn <= 0) continue;
+        // hanya satu pihak berkekuatan: dorongan minimum supaya terasa
+        const vnEff = a.power > 0 !== b.power > 0 ? Math.max(vn, CFG.POWER_VN) : vn;
+        const j2 = ((1 + CFG.REST) * vnEff) / (1 / ma + 1 / mb);
+        a.vx -= (j2 / ma) * dx;
+        a.vy -= (j2 / ma) * dy;
+        b.vx += (j2 / mb) * dx;
+        b.vy += (j2 / mb) * dy;
+        if (vn > 150) {
+          this.events.push({ k: "bump", x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, p: Math.round(vn), ids: [a.id, b.id] });
+        }
+      }
+    }
+
+    // dinding, langit-langit, lantai, platform (satu arah; tekan bawah untuk turun)
+    for (const p of live) {
+      if (p.x < CFG.PR) {
+        p.x = CFG.PR;
+        p.vx = Math.abs(p.vx) * 0.6;
+      } else if (p.x > CFG.W - CFG.PR) {
+        p.x = CFG.W - CFG.PR;
+        p.vx = -Math.abs(p.vx) * 0.6;
+      }
+      if (p.y < CFG.PR) {
+        p.y = CFG.PR;
+        p.vy = Math.abs(p.vy) * 0.3;
+      }
+      if (p.y + CFG.PR >= CFG.FLOOR) {
+        p.y = CFG.FLOOR - CFG.PR;
+        p.vy = Math.min(0, p.vy);
+        p.grounded = true;
+      } else if (p.vy >= 0 && p.iy < 0.7) {
+        for (const pl of CFG.PLATS) {
+          if (p.pb <= pl.y + 4 && p.y + CFG.PR >= pl.y && p.x >= pl.x1 - CFG.PR * 0.4 && p.x <= pl.x2 + CFG.PR * 0.4) {
+            p.y = pl.y - CFG.PR;
+            p.vy = 0;
+            p.grounded = true;
+            break;
+          }
+        }
+      }
+      if (p.grounded) p.jumps = 2;
+    }
+  }
+
+  private checkSpikes() {
+    for (let i = 0; i < CFG.SLOTS.length; i++) {
+      if (this.spikeState(i) !== 2) continue;
+      const s = CFG.SLOTS[i];
+      for (const p of this.players.values()) {
+        if (p.state !== "alive" || !p.connected) continue;
+        if (p.y + CFG.PR >= CFG.FLOOR - CFG.SPIKE_H && Math.abs(p.x - s.x) < s.w / 2 + CFG.PR * 0.3) this.kill(p, 0);
+      }
+    }
+  }
+
+  // ---- amplop & bom ----
+
+  private count(...kinds: ItemKind[]) {
+    return this.items.filter((i) => kinds.includes(i.k)).length;
+  }
+
+  private spawnItems(dt: number) {
+    this.envT -= dt;
+    if (this.envT <= 0) {
+      this.envT = rand(1.6, 2.8);
+      if (this.count("env", "gold") < CFG.ENV_MAX) {
+        const k: ItemKind = Math.random() < CFG.GOLD_CHANCE ? "gold" : "env";
+        this.items.push({ id: ++this.itemSeq, k, x: rand(80, CFG.W - 80), y: -30, vy: CFG.ENV_V, landed: false, t: CFG.ENV_LIFE });
+      }
+    }
+    this.bombT -= dt;
+    if (this.bombT <= 0) {
+      this.bombT = rand(3.5, 6.5) - Math.min(1.5, this.elapsed / 40);
+      if (this.count("bomb") < CFG.BOMB_MAX) {
+        this.items.push({ id: ++this.itemSeq, k: "bomb", x: rand(80, CFG.W - 80), y: -30, vy: CFG.BOMB_V, landed: false, t: CFG.BOMB_FUSE });
+      }
+    }
+  }
+
+  private stepItems(dt: number) {
+    for (const it of [...this.items]) {
+      const r = it.k === "bomb" ? CFG.BOMB_R : CFG.ENV_R;
+      if (!it.landed) {
+        const pb = it.y + r;
+        it.y += it.vy * dt;
+        const bottom = it.y + r;
+        let land = bottom >= CFG.FLOOR ? CFG.FLOOR : null;
+        if (land === null) {
+          for (const pl of CFG.PLATS) {
+            if (pb <= pl.y + 4 && bottom >= pl.y && it.x >= pl.x1 && it.x <= pl.x2) {
+              land = pl.y;
+              break;
+            }
+          }
+        }
+        if (land !== null) {
+          it.y = land - r;
+          it.landed = true;
+          it.t = it.k === "bomb" ? CFG.BOMB_FUSE : CFG.ENV_LIFE;
+        }
+      } else {
+        it.t -= dt;
+      }
+
+      if (it.k === "bomb") {
+        let touched = false;
+        for (const p of this.players.values()) {
+          if (p.state === "alive" && p.connected && Math.hypot(p.x - it.x, p.y - it.y) < CFG.PR + r) touched = true;
+        }
+        if (touched || (it.landed && it.t <= 0)) this.explode(it);
+      } else if (it.landed && it.t <= 0) {
+        this.items.splice(this.items.indexOf(it), 1);
+      } else {
+        let best: Player | null = null;
+        let bd = CFG.PR + r;
+        for (const p of this.players.values()) {
+          if (p.state !== "alive" || !p.connected) continue;
+          const d = Math.hypot(p.x - it.x, p.y - it.y);
+          if (d < bd) {
+            bd = d;
+            best = p;
+          }
+        }
+        if (best) {
+          const value = it.k === "gold" ? 3 : 1;
+          best.score += value;
+          best.power = it.k === "gold" ? CFG.GOLD_POWER_T : CFG.POWER_T;
+          this.items.splice(this.items.indexOf(it), 1);
+          this.events.push({ k: "grab", x: it.x, y: it.y, p: value, ids: [best.id] });
+        }
+      }
+    }
+  }
+
+  private explode(b: Item) {
+    this.items.splice(this.items.indexOf(b), 1);
+    this.events.push({ k: "boom", x: b.x, y: b.y, p: 0, ids: [] });
+    for (const p of this.players.values()) {
+      if (p.state !== "alive" || !p.connected) continue;
+      const d = Math.hypot(p.x - b.x, p.y - b.y);
+      if (d < CFG.BOMB_KILL) {
+        this.kill(p, 1);
+        if (p.state === "alive") this.push(p, b, d); // kebal: tetap terpental
+      } else if (d < CFG.BOMB_PUSH) {
+        this.push(p, b, d);
+      }
+    }
+  }
+
+  private push(p: Player, b: Item, d: number) {
+    const nx = d > 1e-3 ? (p.x - b.x) / d : 0;
+    const ny = d > 1e-3 ? (p.y - b.y) / d : -1;
+    const f = 1 - Math.min(1, d / CFG.BOMB_PUSH);
+    p.vx += nx * f * 1000;
+    p.vy += ny * f * 700 - 250 * f;
+    p.grounded = false;
+  }
+
+  // ---- bot ----
+
+  private botThink() {
+    if (this.phase === "countdown") return;
+    for (const p of this.players.values()) {
+      if (!p.bot || p.state !== "alive") continue;
+
+      // target: amplop terdekat
+      let target: Item | null = null;
+      let best = Infinity;
+      if (this.phase === "playing") {
+        for (const it of this.items) {
+          if (it.k === "bomb") continue;
+          const d = Math.abs(it.x - p.x) + Math.abs(it.y - p.y) * 0.5;
+          if (d < best) {
+            best = d;
+            target = it;
+          }
+        }
+      }
+      let dir = target ? Math.sign(target.x - p.x) * (Math.abs(target.x - p.x) > 12 ? 1 : 0) : Math.sin(this.elapsed * 0.5 + p.x) * 0.3;
+      let wantJump = false;
+      if (target && target.y < p.y - 50 && Math.abs(target.x - p.x) < 220 && Math.random() < 0.1) wantJump = true;
+      if (Math.random() < 0.004) wantJump = true;
+
+      // hindari bom
+      for (const it of this.items) {
+        if (it.k !== "bomb") continue;
+        if (Math.hypot(it.x - p.x, it.y - p.y) < 220) {
+          dir = Math.sign(p.x - it.x) || 1;
+          if (it.landed && Math.random() < 0.05) wantJump = true;
+        }
+      }
+
+      // hindari duri yang sedang bersiap / keluar
+      CFG.SLOTS.forEach((s, i) => {
+        if (this.spikeState(i) === 0 || !p.grounded) return;
+        const half = s.w / 2 + CFG.PR;
+        const inside = Math.abs(p.x - s.x) < half;
+        const ahead = Math.abs(p.x + dir * 90 - s.x) < half;
+        if (inside) {
+          dir = Math.sign(p.x - s.x) || 1;
+          wantJump = this.spikeState(i) === 2 || Math.random() < 0.3;
+        } else if (ahead) {
+          dir = 0;
+        }
+      });
+
+      p.ix = dir;
+      if (wantJump) p.jumpBuf = 0.12;
+    }
+  }
+
+  // ---- serialisasi ----
+
+  drainEvents(): GameEvent[] {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+
+  /** Data statis dunia; dikirim sekali ke layar. */
+  world() {
+    return { W: CFG.W, H: CFG.H, floor: CFG.FLOOR, pr: CFG.PR, spikeH: CFG.SPIKE_H, plats: CFG.PLATS, slots: CFG.SLOTS, matchT: CFG.MATCH_T, lives: CFG.LIVES };
+  }
+
+  snapshot() {
+    return {
+      ph: this.phase,
+      pt: r1(Math.max(0, this.phaseT)),
+      tl: r1(Math.max(0, this.timeLeft)),
+      mw: this.winners,
+      host: this.hostId(),
+      can: this.canStart(),
+      tr: CFG.SLOTS.map((_, i) => this.spikeState(i)),
+      it: this.items.map((i) => ({
+        i: i.id,
+        k: i.k,
+        x: r1(i.x),
+        y: r1(i.y),
+        l: i.k === "bomb" ? (i.landed ? r1(i.t / CFG.BOMB_FUSE) : 1) : i.landed ? r1(i.t / CFG.ENV_LIFE) : 1,
+        ld: i.landed,
+      })),
+      pl: [...this.players.values()].map((p) => ({
+        i: p.id,
+        n: p.name,
+        c: p.color,
+        x: r1(p.x),
+        y: r1(p.y),
+        vx: r1(p.vx),
+        vy: r1(p.vy),
+        st: p.state,
+        rt: r1(Math.max(0, p.respawnT)),
+        inv: p.inv > 0,
+        pw: r1(p.power),
+        lv: p.lives,
+        g: p.grounded,
+        sc: p.score,
+        b: p.bot,
+        cn: p.connected,
+      })),
+    };
+  }
+
+  /** Status ringkas untuk HP satu pemain. */
+  me(id: string) {
+    const p = this.players.get(id);
+    if (!p) return null;
+    let rank = 1;
+    for (const q of this.players.values()) if (q.score > p.score) rank++;
+    return {
+      ph: this.phase,
+      st: p.state,
+      rt: r1(Math.max(0, p.respawnT)),
+      sc: p.score,
+      lv: p.lives,
+      pw: r1(p.power),
+      rank,
+      n: this.connectedCount(),
+      tl: Math.ceil(Math.max(0, this.timeLeft)),
+      host: this.hostId() === id,
+      can: this.canStart(),
+      mw: this.winners.includes(id),
+      tie: this.winners.length > 1,
+    };
+  }
+}

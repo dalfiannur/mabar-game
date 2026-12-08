@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Kontroler — Rebut Amplop</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #0b1020; color: #fff; font-family: system-ui, sans-serif;
+    overflow: hidden; overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #join { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; }
+  #join h1 { margin: 0; font-size: 32px; letter-spacing: 1px; }
+  #join p { margin: 0; opacity: .7; }
+  #name { width: min(320px, 100%); font-size: 22px; padding: 14px 16px; border-radius: 14px; border: 2px solid #334; background: #151b33; color: #fff; text-align: center; user-select: text; -webkit-user-select: text; touch-action: auto; }
+  button { font: inherit; color: #fff; border: 0; }
+  #go { width: min(320px, 100%); font-size: 22px; font-weight: 800; padding: 14px; border-radius: 14px; background: #ffd60a; color: #221a00; }
+  #err { color: #ff6b81; min-height: 1.2em; }
+
+  #pad { position: fixed; inset: 0; --c: #4cc9f0; background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 22%, #0b1020), #0b1020 70%); }
+  #pad.dead { filter: grayscale(.8) brightness(.6); }
+  #pad.power { box-shadow: inset 0 0 60px 10px #ffd60a; }
+  #top { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 0; right: 0; text-align: center; pointer-events: none; padding: 0 12px; }
+  #chip { display: inline-block; padding: 6px 16px; border-radius: 999px; background: var(--c); color: #06121f; font-weight: 800; font-size: 18px; }
+  #lives { margin-top: 8px; font-size: 24px; letter-spacing: 3px; }
+  #status { margin-top: 6px; font-size: 18px; opacity: .9; min-height: 1.4em; }
+  #score { margin-top: 2px; font-size: 20px; opacity: .85; }
+  #powbar { margin: 8px auto 0; width: 60%; height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; visibility: hidden; }
+  #powbar i { display: block; height: 100%; background: #ffd60a; width: 0; }
+  .zone { position: absolute; top: 0; bottom: 0; width: 50%; }
+  #zl { left: 0; } #zr { right: 0; }
+  #base { position: absolute; width: 140px; height: 140px; margin: -70px 0 0 -70px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35); background: rgba(255,255,255,.06); display: none; }
+  #knob { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: var(--c); box-shadow: 0 0 24px var(--c); display: none; }
+  .hint { position: absolute; left: 50%; bottom: 14%; transform: translateX(-50%); opacity: .45; font-weight: 700; letter-spacing: 3px; pointer-events: none; }
+  #jump { position: absolute; left: 50%; bottom: 22%; width: 150px; height: 150px; margin-left: -75px; border-radius: 50%; background: var(--c);
+    display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 22px; color: #06121f; pointer-events: none; transition: transform .08s; box-shadow: 0 0 30px color-mix(in srgb, var(--c) 60%, transparent); }
+  #jump.press { transform: scale(.9); }
+  #start { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 16px 28px; border-radius: 16px; background: #80ed99; color: #06210f; font-size: 20px; font-weight: 900; display: none; z-index: 5; touch-action: manipulation; }
+  #conn { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.75); font-size: 22px; z-index: 9; }
+</style>
+</head>
+<body>
+<div id="join">
+  <h1>REBUT AMPLOP</h1>
+  <p>Masukkan namamu untuk bergabung</p>
+  <input id="name" maxlength="12" placeholder="Nama" autocomplete="off">
+  <button id="go">GABUNG</button>
+  <div id="err"></div>
+</div>
+
+<div id="pad" hidden>
+  <div id="top"><span id="chip"></span><div id="lives"></div><div id="status"></div><div id="score"></div><div id="powbar"><i></i></div></div>
+  <div class="zone" id="zl"><div id="base"></div><div id="knob"></div><div class="hint">GESER</div></div>
+  <div class="zone" id="zr"><div id="jump">LONCAT</div><div class="hint">TAP</div></div>
+  <button id="start">MULAI GAME</button>
+  <div id="conn">Menghubungkan ulang…</div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LIVES = 3, POWER_BAR = 6;
+const token = sessionStorage.getItem("mabar-token") ?? (() => {
+  const t = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
+  sessionStorage.setItem("mabar-token", t);
+  return t;
+})();
+
+let ws, name = localStorage.getItem("mabar-name") ?? "", joined = false, me = null;
+$("name").value = name;
+
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => { $("conn").style.display = "none"; if (joined) sendJoin(); };
+  ws.onclose = () => { if (joined) $("conn").style.display = "flex"; setTimeout(connect, 1000); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.t === "welcome") {
+      joined = true;
+      $("join").hidden = true; $("pad").hidden = false;
+      $("pad").style.setProperty("--c", m.color);
+      $("chip").textContent = m.name;
+    } else if (m.t === "full") {
+      joined = false; $("join").hidden = false; $("pad").hidden = true;
+      $("err").textContent = "Game penuh (maks 8 pemain).";
+    } else if (m.t === "me") {
+      me = m; render();
+    } else if (m.t === "ev") {
+      vib(m);
+    }
+  };
+}
+const sendJoin = () => ws.readyState === 1 && ws.send(JSON.stringify({ t: "join", id: token, name }));
+const tx = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+
+function vib(m) {
+  if (!navigator.vibrate) return;
+  if (m.k === "bump") navigator.vibrate(Math.min(90, 20 + m.p / 8));
+  else if (m.k === "jump") navigator.vibrate(10);
+  else if (m.k === "grab") navigator.vibrate([30, 30, 60]);
+  else if (m.k === "die") navigator.vibrate([150, 60, 250]);
+  else if (m.k === "match") navigator.vibrate([60, 40, 60, 40, 240]);
+}
+
+function render() {
+  const gone = me.st !== "alive";
+  $("pad").classList.toggle("dead", gone);
+  $("pad").classList.toggle("power", me.pw > 0);
+  let s = "";
+  switch (me.ph) {
+    case "lobby": s = me.host ? (me.can ? "Kamu host — tekan MULAI saat semua siap" : "Kamu host — tunggu pemain lain…") : "Menunggu host memulai…"; break;
+    case "countdown": s = "Bersiap!"; break;
+    case "playing":
+      s = me.st === "out" ? "Nyawa habis! Tonton dulu 👀"
+        : me.st === "dead" ? `Kena jebakan! Muncul lagi ${Math.ceil(me.rt)} dtk`
+        : me.pw > 0 ? "⚡ POWER! Tabrak lawan ke jebakan!" : "Ambil amplop, hindari jebakan!";
+      break;
+    case "matchEnd": s = me.mw ? (me.tie ? "🏆 Kamu juara (seri)!" : "🏆 KAMU JUARA!") : `Game selesai — peringkat #${me.rank}`; break;
+  }
+  $("status").textContent = s;
+  $("lives").textContent = me.ph === "lobby" ? "" : me.lv > 0 ? "❤".repeat(me.lv) + "🖤".repeat(LIVES - me.lv) : "💀";
+  $("score").textContent = me.ph === "lobby" ? `${me.n} pemain` : `✉ ${me.sc} · #${me.rank} · ⏱ ${me.tl}s`;
+  $("start").style.display = me.host && me.can ? "block" : "none";
+  const pb = $("powbar");
+  pb.style.visibility = me.pw > 0 ? "visible" : "hidden";
+  pb.firstElementChild.style.width = Math.min(100, (me.pw / POWER_BAR) * 100) + "%";
+}
+
+// ---- join ----
+function doJoin() {
+  name = $("name").value.trim() || "Pemain";
+  localStorage.setItem("mabar-name", name);
+  $("err").textContent = "";
+  joined = true; // supaya reconnect otomatis
+  sendJoin();
+}
+$("go").onclick = doJoin;
+$("name").onkeydown = (e) => e.key === "Enter" && doJoin();
+$("start").onclick = () => tx({ t: "start" });
+
+// ---- joystick (kiri) + loncat (kanan) ----
+const R = 60;
+let stick = null, lx = 0, ly = 0, sx = 0, sy = 0;
+const zl = $("zl"), zr = $("zr"), base = $("base"), knob = $("knob");
+
+zl.addEventListener("pointerdown", (e) => {
+  if (stick !== null) return;
+  stick = e.pointerId; zl.setPointerCapture(e.pointerId);
+  sx = e.clientX; sy = e.clientY;
+  for (const el of [base, knob]) { el.style.display = "block"; el.style.left = sx + "px"; el.style.top = sy + "px"; }
+});
+zl.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== stick) return;
+  let dx = e.clientX - sx, dy = e.clientY - sy;
+  const l = Math.hypot(dx, dy);
+  if (l > R) { dx = dx / l * R; dy = dy / l * R; }
+  knob.style.left = sx + dx + "px"; knob.style.top = sy + dy + "px";
+  lx = dx / R; ly = dy / R;
+});
+const release = (e) => {
+  if (e.pointerId !== stick) return;
+  stick = null; lx = ly = 0;
+  base.style.display = knob.style.display = "none";
+};
+zl.addEventListener("pointerup", release);
+zl.addEventListener("pointercancel", release);
+
+zr.addEventListener("pointerdown", () => {
+  tx({ t: "jump" });
+  $("jump").classList.add("press");
+  setTimeout(() => $("jump").classList.remove("press"), 90);
+});
+
+// kirim input maks ~30x/detik, hanya jika berubah (plus keepalive)
+let sentX = 0, sentY = 0, sentAt = 0;
+setInterval(() => {
+  const now = performance.now();
+  if (lx !== sentX || ly !== sentY || (now - sentAt > 500 && (lx || ly))) {
+    tx({ t: "in", x: +lx.toFixed(2), y: +ly.toFixed(2) });
+    sentX = lx; sentY = ly; sentAt = now;
+  }
+}, 33);
+
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+connect();
+// dari scan QR: jika nama sudah tersimpan, langsung masuk
+if (name) { const iv = setInterval(() => { if (ws.readyState === 1) { clearInterval(iv); doJoin(); } }, 50); }
+</script>
+</body>
+</html>

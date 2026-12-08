@@ -1,0 +1,23 @@
+# Rebut Amplop
+
+Game multiplayer lokal: 1 PC + layar besar sebagai arena, HP tiap pemain sebagai kontroler.
+
+## Jalankan
+```
+bun install
+bun start            # PUBLIC_URL=http://IP:3000/play bun start jika QR salah IP
+```
+Buka `http://localhost:3000/` di PC (layar besar, tekan **F** untuk fullscreen).
+Pemain scan QR di layar (HP & PC satu Wi-Fi) → langsung jadi kontroler.
+
+## Aturan
+- Amplop jatuh dari atas: merah +1, emas +3. Ambil amplop → **power dorong** 4 dtk (emas 6 dtk).
+- Jebakan: duri lantai (berkedip merah lalu keluar) dan bom jatuh. Terkena jebakan = **-1 nyawa** (3 nyawa), muncul lagi kebal sebentar; nyawa habis = tersingkir.
+- Loncat (2x), tabrakan antar pemain memantul — dorong lawan ke jebakan.
+- Match 75 detik; skor tertinggi menang.
+
+## Kontrol
+HP: geser kiri = gerak (tarik ke bawah = turun dari platform), tap kanan = loncat. Host (pemain pertama) menekan MULAI.
+Layar: Spasi mulai · B tambah bot · C hapus bot · R ke lobi · F fullscreen.
+
+`bun test` menjalankan tes logika game.
