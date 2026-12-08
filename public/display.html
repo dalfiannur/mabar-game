@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rebut Amplop — Layar Utama</title>
+<title>Rebut Angpao — Layar Utama</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #070b18; color: #fff; font-family: system-ui, sans-serif; overflow: hidden; cursor: none; }
+  html, body { margin: 0; height: 100%; background: #12040a; color: #fff; font-family: system-ui, sans-serif; overflow: hidden; cursor: none; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 
   #hud { position: fixed; top: 1.2vh; left: .6vw; right: .6vw; height: 9vh; display: flex; align-items: center; justify-content: center; gap: .5vw; pointer-events: none; }
@@ -44,13 +44,24 @@
   #keys { position: fixed; bottom: .6vh; left: 0; right: 0; text-align: center; font-size: 1.6vh; opacity: .45; }
   #off { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; font-size: 5vh; }
   @keyframes b { 50% { opacity: .35; } }
+  /* tema Tahun Baru Imlek: merah & emas */
+  .card { background: rgba(48,6,14,.8); border-color: rgba(255,207,74,.25); }
+  .card.pw { border-color: #ffd35a; }
+  #lobby, #minijoin { background: rgba(48,6,14,.92); border-color: #d4a017; }
+  #lobby h2 { color: #ffd35a; }
+  #lobby .cny { font-size: 5vh; font-weight: 900; color: #ffd35a; letter-spacing: .4vh; text-shadow: 0 0 2vh #ff4d4d; }
+  #lobby .gt { font-size: 2vh; letter-spacing: .3vh; opacity: .85; margin-bottom: 1.2vh; }
+  .aw { background: rgba(48,6,14,.88); border-color: rgba(255,207,74,.5); }
+  #count, #timer { color: #ffd35a; }
 </style>
 </head>
 <body>
 <canvas id="cv"></canvas>
 <div id="hud"><div id="cards" style="display:contents"></div></div>
 <div id="lobby">
-  <h2>📱 SCAN UNTUK MAIN</h2>
+  <div class="cny">恭喜發財</div>
+  <div class="gt">GONG XI FA CAI · REBUT ANGPAO</div>
+  <h2>🧧 SCAN UNTUK MAIN</h2>
   <img src="/qr.svg" alt="QR code join">
   <div class="how">Buka kamera HP → scan QR → HP jadi kontroler</div>
   <div class="url" id="url"></div>
@@ -81,6 +92,8 @@ const LIVES = 3;
 const parts = [], rings = [], pops = [];
 let shake = 0;
 const known = {}; // id -> data pemain terakhir (warna, nama)
+const fw = [];
+let nextFw = 0;
 
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
@@ -119,14 +132,14 @@ function onEvent(ev) {
   if (ev.k === "bump") { burst(ev.x, ev.y, "#fff", 8, 160 + ev.p * 0.3); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#fff", r: 20 }); shake = Math.max(shake, Math.min(12, ev.p / 70)); }
   else if (ev.k === "jump") burst(ev.x, ev.y, "rgba(255,255,255,.8)", 5, 110);
   else if (ev.k === "grab") { burst(ev.x, ev.y, ev.p > 1 ? "#ffd60a" : "#ff6b6b", 22, 300, 120); pops.push({ x: ev.x, y: ev.y - 30, t: 0, text: "+" + ev.p, c: ev.p > 1 ? "#ffd60a" : "#fff" }); rings.push({ x: ev.x, y: ev.y, t: 0, c: col, r: 30 }); }
-  else if (ev.k === "die") { burst(ev.x, ev.y, col, 30, 380, 100); burst(ev.x, ev.y, "#ff9f1c", 14, 300); shake = Math.max(shake, 14); pops.push({ x: ev.x, y: ev.y - 40, t: 0, text: ev.p ? "-❤ -✉" : "-❤", c: "#ff4d6d" }); }
+  else if (ev.k === "die") { burst(ev.x, ev.y, col, 30, 380, 100); burst(ev.x, ev.y, "#ff9f1c", 14, 300); shake = Math.max(shake, 14); pops.push({ x: ev.x, y: ev.y - 40, t: 0, text: ev.p ? "-❤ -🧧" : "-❤", c: "#ff4d6d" }); }
   else if (ev.k === "trap") {
     const atk = known[ev.ids[0]], vic = known[ev.ids[1]];
     if (atk && vic) toast(`🪤 ${atk.n} menjebak ${vic.n}! +${ev.p}`, atk.c);
     pops.push({ x: ev.x, y: ev.y - 90, t: 0, text: "🪤 +" + ev.p, c: atk ? atk.c : "#fff" });
   }
   else if (ev.k === "boom") { burst(ev.x, ev.y, "#ff9f1c", 40, 520); burst(ev.x, ev.y, "#ffd60a", 25, 380); rings.push({ x: ev.x, y: ev.y, t: 0, c: "#ff9f1c", r: 60, big: true }); shake = Math.max(shake, 20); }
-  else if (ev.k === "match") for (let i = 0; i < 6; i++) setTimeout(() => burst(Math.random() * 1600, 200 + Math.random() * 300, ["#ffd60a", "#ff4d6d", "#4cc9f0", "#80ed99"][i % 4], 40, 420, 150), i * 220);
+  else if (ev.k === "match") for (let i = 0; i < 6; i++) setTimeout(() => burst(Math.random() * 1600, 200 + Math.random() * 300, ["#ffd35a", "#ff4d4d", "#ff9f1c", "#fff1b8"][i % 4], 40, 420, 150), i * 220);
 }
 
 let toastTimer = 0;
@@ -181,7 +194,7 @@ let lastT = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#070b18"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#12040a"; ctx.fillRect(0, 0, W, H);
   if (S && world) draw(now, dt);
   requestAnimationFrame(frame);
 }
@@ -195,22 +208,31 @@ function draw(now, dt) {
   ctx.scale(sc, sc);
   const F = world.floor;
 
-  // langit
+  // langit malam Imlek
   const sky = ctx.createLinearGradient(0, 0, 0, F);
-  sky.addColorStop(0, "#0d1330"); sky.addColorStop(1, "#27204f");
+  sky.addColorStop(0, "#14040a"); sky.addColorStop(1, "#4a0f1c");
   ctx.fillStyle = sky; ctx.fillRect(0, -300, world.W, F + 300);
-  ctx.fillStyle = "rgba(255,255,255,.5)";
+  ctx.save();
+  ctx.fillStyle = "rgba(255,200,60,.045)"; ctx.font = "900 560px serif"; ctx.textAlign = "center";
+  ctx.fillText("福", world.W / 2, 600);
+  ctx.restore();
+  ctx.fillStyle = "rgba(255,214,120,.55)";
   for (let i = 0; i < 40; i++) ctx.fillRect((i * 397) % world.W, (i * 211) % (F - 120), 3, 3);
+  drawFireworks(now, dt);
+  drawLanterns(now);
 
-  // platform
+  // platform: balok merah berujung emas
   for (const p of world.plats) {
-    ctx.fillStyle = "#3a3f7a"; ctx.fillRect(p.x1, p.y, p.x2 - p.x1, 16);
-    ctx.fillStyle = "#6c74d6"; ctx.fillRect(p.x1, p.y, p.x2 - p.x1, 5);
+    ctx.fillStyle = "#7a1522"; ctx.fillRect(p.x1, p.y, p.x2 - p.x1, 16);
+    ctx.fillStyle = "#ffcf4a"; ctx.fillRect(p.x1, p.y, p.x2 - p.x1, 5);
+    ctx.fillRect(p.x1 - 6, p.y - 4, 10, 24); ctx.fillRect(p.x2 - 4, p.y - 4, 10, 24);
   }
 
-  // lantai
-  ctx.fillStyle = "#1a1d3d"; ctx.fillRect(0, F, world.W, world.H - F);
-  ctx.fillStyle = "#4cc9f0"; ctx.fillRect(0, F, world.W, 4);
+  // lantai: karpet merah gelap bermotif gelombang emas
+  ctx.fillStyle = "#2a0a10"; ctx.fillRect(0, F, world.W, world.H - F);
+  ctx.fillStyle = "#ffcf4a"; ctx.fillRect(0, F, world.W, 4);
+  ctx.strokeStyle = "rgba(255,207,74,.18)"; ctx.lineWidth = 2;
+  for (let x = 40; x < world.W; x += 80) { ctx.beginPath(); ctx.arc(x, F + 40, 22, Math.PI, 0); ctx.stroke(); }
 
   // item
   for (const it of S.it) drawItem(it, now);
@@ -244,34 +266,68 @@ function draw(now, dt) {
   ctx.globalAlpha = 1;
 }
 
+function drawFireworks(now, dt) {
+  if (now > nextFw) {
+    fw.push({ x: 150 + Math.random() * 1300, y: 140 + Math.random() * 300, t: 0, c: ["#ffd35a", "#ff4d4d", "#ff9f1c", "#fff1b8"][(Math.random() * 4) | 0] });
+    nextFw = now + 700 + Math.random() * 1300;
+  }
+  for (let i = fw.length - 1; i >= 0; i--) {
+    const f = fw[i]; f.t += dt * 0.7;
+    if (f.t >= 1) { fw.splice(i, 1); continue; }
+    ctx.fillStyle = f.c; ctx.globalAlpha = (1 - f.t) * 0.7;
+    for (let k = 0; k < 18; k++) {
+      const a = (k / 18) * Math.PI * 2, r = f.t * 130;
+      ctx.beginPath(); ctx.arc(f.x + Math.cos(a) * r, f.y + Math.sin(a) * r + f.t * f.t * 60, 4 * (1 - f.t) + 1, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawLanterns(now) {
+  [150, 520, 800, 1080, 1450].forEach((x, i) => {
+    const sway = Math.sin(now / 900 + i) * 8, y = 70 + (i % 2) * 28;
+    ctx.strokeStyle = "#ffcf4a"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x, -40); ctx.lineTo(x + sway, y - 28); ctx.stroke();
+    ctx.save(); ctx.translate(x + sway, y);
+    ctx.fillStyle = "#d62828"; ctx.shadowColor = "#ff4d4d"; ctx.shadowBlur = 30;
+    ctx.beginPath(); ctx.ellipse(0, 0, 34, 28, 0, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = "#ffcf4a"; ctx.fillRect(-14, -32, 28, 6); ctx.fillRect(-14, 26, 28, 6);
+    ctx.strokeStyle = "#ffcf4a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, 32); ctx.lineTo(0, 56); ctx.stroke();
+    ctx.fillStyle = "#ffd35a"; ctx.font = "700 26px serif"; ctx.textAlign = "center"; ctx.fillText("福", 0, 9);
+    ctx.restore();
+  });
+}
+
 function drawItem(it, now) {
   const F = world.floor;
   ctx.save();
-  if (it.k === "bomb") {
+  if (it.k === "bomb") { // petasan
     if (!it.ld) { // garis peringatan titik jatuh
-      ctx.setLineDash([8, 12]); ctx.strokeStyle = "rgba(255,120,80,.35)"; ctx.lineWidth = 3;
+      ctx.setLineDash([8, 12]); ctx.strokeStyle = "rgba(255,207,74,.4)"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(it.x, it.y); ctx.lineTo(it.x, F); ctx.stroke(); ctx.setLineDash([]);
     }
-    const flash = it.ld && Math.sin(now / (30 + it.l * 120)) > 0;
+    const lit = it.ld && Math.sin(now / (30 + it.l * 120)) > 0;
     ctx.translate(it.x, it.y);
-    ctx.fillStyle = flash ? "#ff4d6d" : "#15171f"; ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#6b6f8f"; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.beginPath(); ctx.arc(-7, -7, 5, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#c9a26b"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(6, -17); ctx.quadraticCurveTo(14, -30, 22, -26); ctx.stroke();
-    ctx.fillStyle = "#ffd60a"; ctx.beginPath(); ctx.arc(22, -26, 5 + Math.random() * 3, 0, Math.PI * 2); ctx.fill();
-  } else {
+    for (const dx of [-10, 0, 10]) {
+      ctx.fillStyle = lit ? "#ff8c1a" : "#d00000"; ctx.fillRect(dx - 5, -20, 10, 40);
+      ctx.fillStyle = "#ffcf4a"; ctx.fillRect(dx - 5, -20, 10, 5); ctx.fillRect(dx - 5, 15, 10, 5);
+    }
+    ctx.strokeStyle = "#ffcf4a"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-20, -2); ctx.lineTo(20, -2); ctx.stroke();
+    ctx.strokeStyle = "#c9a26b"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -20); ctx.quadraticCurveTo(8, -34, 18, -30); ctx.stroke();
+    ctx.fillStyle = "#fff1b8"; ctx.beginPath(); ctx.arc(18, -30, 5 + Math.random() * 4, 0, Math.PI * 2); ctx.fill();
+  } else { // angpao
     const gold = it.k === "gold";
-    const fade = it.ld && it.l < 0.3 && Math.sin(now / 50) > 0 ? 0.35 : 1;
-    ctx.globalAlpha = fade;
+    ctx.globalAlpha = it.ld && it.l < 0.3 && Math.sin(now / 50) > 0 ? 0.35 : 1;
     ctx.translate(it.x, it.y);
     ctx.rotate(it.ld ? 0 : Math.sin(now / 280 + it.i) * 0.3);
-    if (gold) { ctx.shadowColor = "#ffd60a"; ctx.shadowBlur = 24; }
-    ctx.fillStyle = gold ? "#ffd60a" : "#e63946"; ctx.fillRect(-24, -17, 48, 34);
+    if (gold) { ctx.shadowColor = "#ffd35a"; ctx.shadowBlur = 24; }
+    ctx.fillStyle = gold ? "#ffcf4a" : "#d62828"; ctx.fillRect(-24, -17, 48, 34);
     ctx.shadowBlur = 0;
-    ctx.fillStyle = gold ? "#ffb703" : "#b3202c";
+    ctx.fillStyle = gold ? "#f4a300" : "#9d0208";
     ctx.beginPath(); ctx.moveTo(-24, -17); ctx.lineTo(0, 4); ctx.lineTo(24, -17); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = gold ? "#fff" : "#ffd60a"; ctx.beginPath(); ctx.arc(0, 3, 6, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 2; ctx.strokeRect(-24, -17, 48, 34);
+    ctx.strokeStyle = gold ? "#d62828" : "#ffcf4a"; ctx.lineWidth = 2.5; ctx.strokeRect(-21, -14, 42, 28);
+    ctx.fillStyle = gold ? "#d62828" : "#ffcf4a"; ctx.beginPath(); ctx.arc(0, 4, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = gold ? "#ffcf4a" : "#9d0208"; ctx.font = "900 13px serif"; ctx.textAlign = "center"; ctx.fillText("福", 0, 9);
   }
   ctx.restore();
 }

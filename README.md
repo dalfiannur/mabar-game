@@ -1,4 +1,4 @@
-# Rebut Amplop
+# Rebut Angpao 🧧 (tema Tahun Baru Imlek)
 
 Game multiplayer lokal: 1 PC + layar besar sebagai arena, HP tiap pemain sebagai kontroler.
 
@@ -11,12 +11,12 @@ Buka `http://localhost:3000/` di PC (layar besar, tekan **F** untuk fullscreen).
 Pemain scan QR di layar (HP & PC satu Wi-Fi) → langsung jadi kontroler.
 
 ## Aturan
-- Amplop jatuh dari atas: merah +1, emas +3. Ambil amplop → **power dorong** 4 dtk (emas 6 dtk).
-- Jebakan: bom jatuh dari atas (menyala lalu meledak saat mendarat atau disentuh). Terkena ledakan = **-1 nyawa** (3 nyawa), muncul lagi kebal sebentar; nyawa habis = tersingkir. Ledakan juga mendorong pemain di sekitarnya.
+- Angpao jatuh dari atas: merah +1, emas +3. Ambil angpao → **power dorong** 4 dtk (emas 6 dtk).
+- Jebakan: petasan jatuh dari atas (menyala lalu meledak saat mendarat atau disentuh). Terkena ledakan = **-1 nyawa** (3 nyawa), muncul lagi kebal sebentar; nyawa habis = tersingkir. Ledakan juga mendorong pemain di sekitarnya.
 - Loncat (2x), tabrakan antar pemain memantul — dorong lawan ke jebakan.
 - Match 75 detik (`MATCH_SECONDS=20 bun start` untuk uji cepat); skor tertinggi menang.
-- **Jebak lawan = poin.** Jika korban kena bom ≤3 detik setelah kamu menabraknya, kamu dapat +1.
-- **Kehilangan nyawa = amplop jatuh.** Korban kehilangan 1 poin yang jatuh sebagai amplop bisa direbut siapa saja.
+- **Jebak lawan = poin.** Jika korban kena petasan ≤3 detik setelah kamu menabraknya, kamu dapat +1.
+- **Kehilangan nyawa = angpao jatuh.** Korban kehilangan 1 poin yang jatuh sebagai angpao bisa direbut siapa saja.
 - Kemenangan dihitung selama sesi ("Juara malam ini"), dan di akhir match muncul penghargaan (Raja Jebakan, Raja Tabrakan, Kolektor Emas, Si Pelompat, Paling Sial).
 
 ## Kontrol
